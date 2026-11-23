@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Download, Share2, Trash2, Globe, Calendar } from 'lucide-react';
-import jsPDF from 'jspdf';
 import { supabase } from '../../lib/supabase';
 import { useLanguage } from '../../lib/i18n';
 
@@ -82,7 +81,6 @@ export function SavedStrategyPage() {
   const [row, setRow] = useState<SavedStrategyRow | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   const copyToClipboard = (field: string, text: string) => {
@@ -120,115 +118,90 @@ export function SavedStrategyPage() {
     navigate('/dashboard/strategies');
   };
 
-  const generatePDF = () => {
+  const downloadMarkdown = () => {
     if (!row) return;
     const strategy = row.strategy_data;
-    const doc = new jsPDF();
-    const pageWidth = doc.internal.pageSize.getWidth();
-    const margin = 20;
-    const contentWidth = pageWidth - margin * 2;
-    let y = 20;
+    const lines: string[] = [];
 
-    const addText = (text: string, x: number, fontSize: number, style: string, color: [number, number, number]) => {
-      doc.setFontSize(fontSize);
-      doc.setFont('helvetica', style as 'normal' | 'bold' | 'italic');
-      doc.setTextColor(...color);
-      const lines = doc.splitTextToSize(text, contentWidth - (x - margin));
-      if (y + lines.length * fontSize * 0.5 > 270) { doc.addPage(); y = 20; }
-      doc.text(lines, x, y);
-      y += lines.length * fontSize * 0.45 + 2;
-    };
-
-    const addSectionTitle = (title: string) => {
-      if (y > 240) { doc.addPage(); y = 20; }
-      y += 4;
-      doc.setFillColor(37, 99, 235);
-      doc.rect(margin, y - 5, contentWidth, 0.8, 'F');
-      y += 4;
-      addText(title, margin, 14, 'bold', [17, 24, 39]);
-      y += 2;
-    };
-
-    doc.setFillColor(37, 99, 235);
-    doc.rect(0, 0, pageWidth, 40, 'F');
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(22);
-    doc.setFont('helvetica', 'bold');
-    doc.text('Marketing Strategy', margin, 18);
-    doc.setFontSize(11);
-    doc.setFont('helvetica', 'normal');
-    doc.text(`for ${row.business_name}`, margin, 26);
-    y = 52;
+    lines.push(`# Marketing Strategy — ${row.business_name}`);
+    lines.push('');
+    if (row.website) lines.push(`- **Website:** ${row.website}`);
+    lines.push(`- **Created:** ${formatDate(row.created_at)}`);
+    lines.push('');
 
     if (strategy.icp?.description) {
       const desc = strategy.icp.description;
-      addSectionTitle('Description');
-      if (desc.overview) { addText('Description of my business', margin, 11, 'bold', [55, 65, 81]); addText(desc.overview, margin + 4, 10, 'normal', [75, 85, 99]); }
-      if (desc.offer) { addText('What exactly does my business offer?', margin, 11, 'bold', [55, 65, 81]); addText(desc.offer, margin + 4, 10, 'normal', [75, 85, 99]); }
-      if (desc.howItWorks) { addText('How it works?', margin, 11, 'bold', [55, 65, 81]); addText(desc.howItWorks, margin + 4, 10, 'normal', [75, 85, 99]); }
-      if (desc.capabilities?.length) { addText('Key capabilities', margin, 11, 'bold', [55, 65, 81]); desc.capabilities.forEach(c => addText(`  •  ${c}`, margin + 2, 10, 'normal', [75, 85, 99])); }
-      if (desc.benefits?.length) { addText('Key benefits', margin, 11, 'bold', [55, 65, 81]); desc.benefits.forEach(b => addText(`  +  ${b}`, margin + 2, 10, 'normal', [22, 163, 74])); }
-      if (desc.differentiation?.length) { addText('How we stand out', margin, 11, 'bold', [55, 65, 81]); desc.differentiation.forEach(d => addText(`  ★  ${d}`, margin + 2, 10, 'normal', [109, 40, 217])); }
+      lines.push('## Description');
+      if (desc.overview) { lines.push('### Description of my business'); lines.push(desc.overview, ''); }
+      if (desc.offer) { lines.push('### What exactly does my business offer?'); lines.push(desc.offer, ''); }
+      if (desc.howItWorks) { lines.push('### How it works?'); lines.push(desc.howItWorks, ''); }
+      if (desc.capabilities?.length) { lines.push('### Key capabilities', ...desc.capabilities.map(c => `- ${c}`), ''); }
+      if (desc.benefits?.length) { lines.push('### Key benefits', ...desc.benefits.map(b => `- ${b}`), ''); }
+      if (desc.differentiation?.length) { lines.push('### How we stand out', ...desc.differentiation.map(d => `- ${d}`), ''); }
     }
 
     if (strategy.icp?.needs?.length) {
-      addSectionTitle('Needs your product potentially satisfies');
+      lines.push('## Needs your product potentially satisfies');
       strategy.icp.needs.forEach((need, idx) => {
-        addText(`${idx + 1}) ${need.title}`, margin, 11, 'bold', [22, 163, 74]);
-        addText(`How we fulfil this need: ${need.fulfillment}`, margin + 4, 10, 'normal', [75, 85, 99]);
+        lines.push(`### ${idx + 1}. ${need.title}`);
+        lines.push(`**How we fulfil this need:** ${need.fulfillment}`, '');
       });
     }
 
     if (strategy.icp?.problems?.length) {
-      addSectionTitle('Problems your product potentially solves');
+      lines.push('## Problems your product potentially solves');
       strategy.icp.problems.forEach((problem, idx) => {
-        addText(`${idx + 1}) ${problem.title}`, margin, 11, 'bold', [234, 88, 12]);
-        addText(`Context: ${problem.context}`, margin + 4, 10, 'normal', [75, 85, 99]);
+        lines.push(`### ${idx + 1}. ${problem.title}`);
+        lines.push(`**Context:** ${problem.context}`, '');
       });
     }
 
-    addSectionTitle('Ideal Customer Profile');
-    addText('Demographics', margin, 11, 'bold', [55, 65, 81]);
-    addText(strategy.icp?.demographics ?? '', margin + 4, 10, 'normal', [75, 85, 99]);
-    addText('Psychographics', margin, 11, 'bold', [55, 65, 81]);
-    addText(strategy.icp?.psychographics ?? '', margin + 4, 10, 'normal', [75, 85, 99]);
+    lines.push('## Ideal Customer Profile');
+    lines.push('### Demographics', strategy.icp?.demographics ?? '—', '');
+    lines.push('### Psychographics', strategy.icp?.psychographics ?? '—', '');
     if (strategy.icp?.painPoints?.length) {
-      addText('Pain Points', margin, 11, 'bold', [55, 65, 81]);
-      strategy.icp.painPoints.forEach(p => addText(`  -  ${p}`, margin + 2, 10, 'normal', [75, 85, 99]));
+      lines.push('### Pain Points', ...strategy.icp.painPoints.map(p => `- ${p}`), '');
     }
     if (strategy.icp?.goals?.length) {
-      addText('Goals & Objectives', margin, 11, 'bold', [55, 65, 81]);
-      strategy.icp.goals.forEach(g => addText(`  +  ${g}`, margin + 2, 10, 'normal', [75, 85, 99]));
+      lines.push('### Goals & Objectives', ...strategy.icp.goals.map(g => `- ${g}`), '');
     }
 
-    addSectionTitle('Marketing Channels');
-    addText('Primary Channels', margin, 11, 'bold', [55, 65, 81]);
-    addText(strategy.channels?.primary?.join('  |  ') ?? '', margin + 4, 10, 'normal', [37, 99, 235]);
-    addText('Secondary Channels', margin, 11, 'bold', [55, 65, 81]);
-    addText(strategy.channels?.secondary?.join('  |  ') ?? '', margin + 4, 10, 'normal', [75, 85, 99]);
+    lines.push('## Marketing Channels');
+    lines.push('### Primary Channels', ...(strategy.channels?.primary ?? []).map(c => `- ${c}`), '');
+    lines.push('### Secondary Channels', ...(strategy.channels?.secondary ?? []).map(c => `- ${c}`), '');
 
-    addSectionTitle('Marketing Tactics');
-    strategy.tactics?.forEach((t, idx) => addText(`${idx + 1}. ${itemText(t)}`, margin + 2, 10, 'normal', [55, 65, 81]));
+    if (strategy.tactics?.length) {
+      lines.push('## Marketing Tactics');
+      strategy.tactics.forEach((tactic, idx) => {
+        lines.push(`${idx + 1}. ${itemText(tactic)}${isEstimate(tactic) ? ' _(estimate)_' : ''}`);
+      });
+      lines.push('');
+    }
 
     if (strategy.prospectingKit) {
-      addSectionTitle('Kit de prospection');
-      addText('Interlocuteur à cibler', margin, 11, 'bold', [55, 65, 81]);
-      addText(strategy.prospectingKit.prospectJobTitle, margin + 2, 10, 'normal', [75, 85, 99]);
-      addText(strategy.prospectingKit.prospectJobTitleRationale, margin + 2, 9, 'normal', [107, 114, 128]);
-      addText('Script téléphonique — proposition de valeur', margin, 11, 'bold', [55, 65, 81]);
-      addText(strategy.prospectingKit.callValueProposition, margin + 2, 10, 'normal', [75, 85, 99]);
-      addText('E-mail ice breaker', margin, 11, 'bold', [55, 65, 81]);
-      addText(`Objet : ${strategy.prospectingKit.emailIcebreakerSubject}`, margin + 2, 10, 'bold', [75, 85, 99]);
-      addText(strategy.prospectingKit.emailIcebreakerOpening, margin + 2, 10, 'normal', [75, 85, 99]);
+      const kit = strategy.prospectingKit;
+      lines.push('## Kit de prospection');
+      lines.push('### Interlocuteur à cibler', kit.prospectJobTitle, '', kit.prospectJobTitleRationale, '');
+      lines.push('### Script téléphonique — proposition de valeur', kit.callValueProposition + (isKitEstimate(kit.callValuePropositionAnchor) ? ' _(estimate)_' : ''), '');
+      lines.push('### E-mail ice breaker');
+      lines.push(`**Objet :** ${kit.emailIcebreakerSubject}`, '', kit.emailIcebreakerOpening + (isKitEstimate(kit.emailIcebreakerAnchor) ? ' _(estimate)_' : ''), '');
     } else if (strategy.kpis && strategy.kpis.length > 0) {
-      addSectionTitle('Key Performance Indicators');
-      strategy.kpis.forEach(kpi => addText(`  -  ${itemText(kpi)}${isEstimate(kpi) ? '  (estimate)' : ''}`, margin + 2, 10, 'normal', [75, 85, 99]));
+      lines.push('## Key Performance Indicators');
+      strategy.kpis.forEach(kpi => lines.push(`- ${itemText(kpi)}${isEstimate(kpi) ? ' _(estimate)_' : ''}`));
+      lines.push('');
     }
 
-    addSectionTitle('Timeline');
-    addText(strategy.timeline ?? '', margin + 4, 10, 'normal', [37, 99, 235]);
+    if (strategy.timeline) {
+      lines.push('## Timeline', strategy.timeline, '');
+    }
 
-    doc.save(`${row.business_name.replace(/\s+/g, '_')}_Marketing_Strategy.pdf`);
+    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${row.business_name.replace(/\s+/g, '_')}_Marketing_Strategy.md`;
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
   if (isLoading) {
@@ -273,16 +246,11 @@ export function SavedStrategyPage() {
             <Share2 size={18} className="text-gray-600" />
           </button>
           <button
-            onClick={generatePDF}
-            disabled={isGeneratingPdf}
-            className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white rounded-xl transition-colors font-medium text-sm"
+            onClick={downloadMarkdown}
+            className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl transition-colors font-medium text-sm"
           >
-            {isGeneratingPdf ? (
-              <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-            ) : (
-              <Download size={18} />
-            )}
-            <span className="hidden sm:inline">{isGeneratingPdf ? 'Generating...' : 'Download PDF'}</span>
+            <Download size={18} />
+            <span className="hidden sm:inline">Download Markdown</span>
           </button>
         </div>
       </div>
