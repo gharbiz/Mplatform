@@ -21,6 +21,7 @@ import { AdvancedStrategyPage } from './pages/dashboard/AdvancedStrategyPage';
 import { ContentCreationPage } from './pages/dashboard/ContentCreationPage';
 import { IdealCustomerProfilesPage } from './pages/dashboard/IdealCustomerProfilesPage';
 import { SmmStrategiesPage } from './pages/dashboard/SmmStrategiesPage';
+import { AccountContextBuilderPage } from './pages/dashboard/AccountContextBuilderPage';
 import { BalancePage } from './pages/dashboard/BalancePage';
 import { CheckoutPage } from './pages/CheckoutPage';
 import { supabase } from './lib/supabase';
@@ -90,6 +91,7 @@ function AppContent() {
           <Route path="content" element={<ContentCreationPage />} />
           <Route path="icp" element={<IdealCustomerProfilesPage />} />
           <Route path="smm" element={<SmmStrategiesPage />} />
+          <Route path="account-context-builder" element={<AccountContextBuilderPage />} />
           <Route path="balance" element={<BalancePage />} />
         </Route>
         <Route path="/checkout" element={<CheckoutPage />} />
