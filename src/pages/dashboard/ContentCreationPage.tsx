@@ -461,7 +461,7 @@ export function ContentCreationPage() {
             {selectedDraftIndex !== null && (
               <button
                 onClick={handleGenerateHooks}
-                disabled={generatingHooks}
+                disabled={generatingHooks || (credits !== null && credits <= 0)}
                 className="mt-6 w-full flex items-center justify-center gap-2 px-6 py-3.5 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-semibold rounded-xl transition-colors"
               >
                 {generatingHooks ? <Loader2 size={18} className="animate-spin" /> : <Sparkles size={18} />}

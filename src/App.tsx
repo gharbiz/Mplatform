@@ -67,8 +67,9 @@ function AppContent() {
   }
 
   return (
-    <CreditUsageToast />
-    <Router>
+    <>
+      <CreditUsageToast />
+      <Router>
       <Routes>
         {/* Public */}
         <Route path="/" element={<HomePage />} />
@@ -93,8 +94,9 @@ function AppContent() {
           <Route path="balance" element={<BalancePage />} />
         </Route>
         <Route path="/checkout" element={<CheckoutPage />} />
-      </Routes>
-    </Router>
+        </Routes>
+      </Router>
+    </>
   );
 }
 

@@ -38,6 +38,10 @@ interface StrategyModule {
 }
 
 type StrategyContent = Record<ModuleKey, StrategyModule>;
+type StrategyGenerationResponse = Partial<StrategyContent> & {
+  error?: unknown;
+  _meta?: { creditsRemaining?: number };
+};
 
 interface StrategyRow {
   id: string;
@@ -142,8 +146,9 @@ export function AdvancedStrategyPage() {
           language: lang,
         }),
       });
-      const result = await response.json();
-      if (!response.ok) throw parseCreditError(response.status, result?.error);
+      const result = await response.json() as StrategyGenerationResponse;
+      if (!response.ok) throw parseCreditError(response.status, result.error);
+      const creditsRemaining = result._meta?.creditsRemaining;
       if (!isStrategyContent(result)) throw new Error('invalid');
 
       const content = Object.fromEntries(MODULE_KEYS.map(key => [key, result[key]])) as StrategyContent;
@@ -167,7 +172,7 @@ export function AdvancedStrategyPage() {
       setVersions(previous => [newVersion, ...previous]);
       setSelectedVersionId(newVersion.id);
       setOpenModule('diagnosis');
-      announceCreditsChanged({ used: 50, remaining: Number(result._meta?.creditsRemaining ?? 0) });
+      announceCreditsChanged({ used: 50, remaining: Number(creditsRemaining ?? 0) });
     } catch (caught) {
       if (isInsufficientCreditsError(caught)) setShowInsufficientCredits(true);
       else setError('adv.error');
@@ -210,7 +215,7 @@ export function AdvancedStrategyPage() {
       </div>
 
       {error && (
-        <div className="mb-6 p-4 bg-red-50 border border-red-100 text-red-600 rounded-xl text-sm">{t(error)}</div>
+        <div className="mb-6 p-4 bg-red-50 border border-red-100 text-red-600 rounded-xl text-sm">{error === 'adv.error' ? t('adv.error') : error === 'adv.saveError' ? t('adv.saveError') : error}</div>
       )}
       <InsufficientCreditsModal open={showInsufficientCredits} onClose={() => setShowInsufficientCredits(false)} />
 

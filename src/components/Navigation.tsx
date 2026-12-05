@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useLanguage, type Language } from '../lib/i18n';
+import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 
 export function Navigation() {
   const navigate = useNavigate();
@@ -11,12 +12,12 @@ export function Navigation() {
   useEffect(() => {
     const getUser = async () => {
       const { data: { session } } = await supabase.auth.getSession();
-      setUser(session?.user ?? null);
+      setUser(session?.user?.email ? { email: session.user.email } : null);
     };
     getUser();
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event: AuthChangeEvent, session: Session | null) => {
+      setUser(session?.user?.email ? { email: session.user.email } : null);
     });
 
     return () => { subscription.unsubscribe(); };
