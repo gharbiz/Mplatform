@@ -20,11 +20,10 @@ export function PricingPage() {
   const saved = tier.basePrice - tier.price;
 
   const costItems: [string, string][] = [
-    [t('pricing.icp'), `50 ${t('pricing.credits')}`],
-    [t('pricing.marketingStrategy'), `50 ${t('pricing.credits')}`],
-    [t('pricing.smmStrategy'), `80 ${t('pricing.credits')}`],
-    [t('pricing.socialPost'), `10 ${t('pricing.credits')}`],
-    [t('pricing.bannerAd'), `10 ${t('pricing.credits')}`],
+    ['1 Ideal Customer Profile', `-80 ${t('pricing.credits')}`],
+    ['1 Marketing Strategy', `-50 ${t('pricing.credits')}`],
+    ['1 Content Creation', `-50 ${t('pricing.credits')}`],
+    ['1 SMM Strategy', `-20 ${t('pricing.credits')}`],
   ];
 
   return (
