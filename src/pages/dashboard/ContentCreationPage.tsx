@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { Plus, Trash2, X, Sparkles, FileText, Loader2, ChevronLeft, Lightbulb } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { InsufficientCreditsModal } from '../../components/InsufficientCreditsModal';
+import { announceCreditsChanged, isInsufficientCreditsError, parseCreditError, useCreditBalance } from '../../lib/credits';
 
 interface ContentTask {
   id: string;
@@ -84,6 +86,8 @@ export function ContentCreationPage() {
   const [hooks, setHooks] = useState<string[]>([]);
   const [generatingHooks, setGeneratingHooks] = useState(false);
   const [postError, setPostError] = useState('');
+  const [showInsufficientCredits, setShowInsufficientCredits] = useState(false);
+  const { credits } = useCreditBalance();
 
   const fetchData = async () => {
     const [{ data: taskData }, { data: bizData }] = await Promise.all([
@@ -190,13 +194,17 @@ export function ContentCreationPage() {
     });
     if (!response.ok) {
       const err = await response.json().catch(() => ({}));
-      throw new Error(err.error ?? `Request failed (${response.status})`);
+      throw parseCreditError(response.status, err.error);
     }
     return response.json();
   };
 
   const handleGenerateDrafts = async () => {
     if (!selectedTask || !selectedTopic || !selectedPostType || !selectedTask.business_id) return;
+    if (credits !== null && credits < 50) {
+      setShowInsufficientCredits(true);
+      return;
+    }
     setGeneratingDrafts(true);
     setPostError('');
     setDrafts([]);
@@ -218,8 +226,10 @@ export function ContentCreationPage() {
         throw new Error('Invalid drafts response.');
       }
       setDrafts(generatedDrafts);
-    } catch {
-      setPostError('Failed to generate the drafts. Please try again.');
+      announceCreditsChanged({ used: 50, remaining: Math.max(0, (credits ?? 50) - 50) });
+    } catch (caught) {
+      if (isInsufficientCreditsError(caught)) setShowInsufficientCredits(true);
+      else setPostError('Failed to generate the drafts. Please try again.');
     } finally {
       setGeneratingDrafts(false);
     }
@@ -395,7 +405,7 @@ export function ContentCreationPage() {
 
             <button
               onClick={handleGenerateDrafts}
-              disabled={!selectedPostType || generatingDrafts}
+              disabled={!selectedPostType || generatingDrafts || (credits !== null && credits < 50)}
               className="mt-6 w-full flex items-center justify-center gap-2 px-6 py-3.5 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-semibold rounded-xl transition-colors"
             >
               {generatingDrafts ? <Loader2 size={18} className="animate-spin" /> : <FileText size={18} />}
@@ -485,6 +495,7 @@ export function ContentCreationPage() {
             </div>
           </div>
         )}
+        <InsufficientCreditsModal open={showInsufficientCredits} onClose={() => setShowInsufficientCredits(false)} />
       </div>
     );
   }

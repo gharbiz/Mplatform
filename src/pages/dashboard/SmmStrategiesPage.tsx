@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Briefcase, ChevronRight, Cpu, Download, LockKeyhole, Megaphone, RefreshCw, Share2, Sparkles, Target, TrendingUp, Users } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
+import { InsufficientCreditsModal } from '../../components/InsufficientCreditsModal';
+import { announceCreditsChanged, isInsufficientCreditsError, parseCreditError, useCreditBalance } from '../../lib/credits';
 
 interface Business { id: string; name: string; website: string; }
 
@@ -86,6 +88,8 @@ export function SmmStrategiesPage() {
   const [techStack, setTechStack] = useState<TechItem[] | null>(null);
   const [isScrapingTech, setIsScrapingTech] = useState(false);
   const [techError, setTechError] = useState('');
+  const [showInsufficientCredits, setShowInsufficientCredits] = useState(false);
+  const { credits } = useCreditBalance();
 
   const selectedStrategy = useMemo(
     () => strategies.find(s => s.business_id === selectedBusinessId) ?? null,
@@ -116,6 +120,10 @@ export function SmmStrategiesPage() {
 
   const generateSmm = async () => {
     if (!selectedStrategy) return;
+    if (credits !== null && credits < 20) {
+      setShowInsufficientCredits(true);
+      return;
+    }
     setIsGenerating(true);
     setError('');
     try {
@@ -133,15 +141,18 @@ export function SmmStrategiesPage() {
         body: JSON.stringify({ mode: 'smm_strategy', strategy: selectedStrategy.strategy_data }),
       });
       const result = await response.json();
-      if (!response.ok || !result.tam || !result.sam || !result.som || !Array.isArray(result.personas)) {
-        throw new Error(typeof result.error === 'string' ? result.error : 'Invalid SMM strategy response');
+      if (!response.ok) throw parseCreditError(response.status, result?.error);
+      if (!result.tam || !result.sam || !result.som || !Array.isArray(result.personas)) {
+        throw new Error('Invalid SMM strategy response');
       }
       const generated = result as SmmStrategy;
       setSmmStrategy(generated);
       await supabase.from('marketing_strategies').update({ smm_strategy: generated }).eq('id', selectedStrategy.id);
       setStrategies(prev => prev.map(s => s.id === selectedStrategy.id ? { ...s, smm_strategy: generated } : s));
-    } catch {
-      setError('Elsa could not generate the SMM strategy. Please try again.');
+      announceCreditsChanged({ used: 20, remaining: Number(result._meta?.creditsRemaining ?? 0) });
+    } catch (caught) {
+      if (isInsufficientCreditsError(caught)) setShowInsufficientCredits(true);
+      else setError('Elsa could not generate the SMM strategy. Please try again.');
     } finally {
       setIsGenerating(false);
     }
@@ -238,7 +249,7 @@ export function SmmStrategiesPage() {
             </div>
             <button
               onClick={generateSmm}
-              disabled={isGenerating}
+              disabled={isGenerating || (credits !== null && credits < 20)}
               className="flex items-center justify-center gap-2 px-5 py-3 bg-green-500 hover:bg-green-600 disabled:bg-green-300 text-white text-sm font-semibold rounded-xl transition-colors whitespace-nowrap"
             >
               {isGenerating ? <RefreshCw size={16} className="animate-spin" /> : <Sparkles size={16} />}
@@ -392,6 +403,7 @@ export function SmmStrategiesPage() {
           </div>
         </>
       )}
+      <InsufficientCreditsModal open={showInsufficientCredits} onClose={() => setShowInsufficientCredits(false)} />
     </div>
   );
 }

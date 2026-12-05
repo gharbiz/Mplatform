@@ -24,7 +24,7 @@ import { SmmStrategiesPage } from './pages/dashboard/SmmStrategiesPage';
 import { BalancePage } from './pages/dashboard/BalancePage';
 import { CheckoutPage } from './pages/CheckoutPage';
 import { supabase } from './lib/supabase';
-import { LanguageProvider } from './lib/i18n';
+import { CreditUsageToast } from './components/CreditUsageToast';
 
 function HomePage() {
   const [redirect, setRedirect] = useState(false);
@@ -67,7 +67,7 @@ function AppContent() {
   }
 
   return (
-    <LanguageProvider>
+    <CreditUsageToast />
     <Router>
       <Routes>
         {/* Public */}
@@ -95,7 +95,6 @@ function AppContent() {
         <Route path="/checkout" element={<CheckoutPage />} />
       </Routes>
     </Router>
-    </LanguageProvider>
   );
 }
 

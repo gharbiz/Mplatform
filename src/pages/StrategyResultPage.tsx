@@ -3,6 +3,8 @@ import { ArrowLeft, Download, Share2, Save, CircleCheck as CheckCircle, Briefcas
 import { useParams, useNavigate } from 'react-router-dom';
 import jsPDF from 'jspdf';
 import { supabase } from '../lib/supabase';
+import { InsufficientCreditsModal } from '../components/InsufficientCreditsModal';
+import { announceCreditsChanged, isInsufficientCreditsError, parseCreditError } from '../lib/credits';
 
 interface FormData {
   website: string;
@@ -88,6 +90,7 @@ export function StrategyResultPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [showInsufficientCredits, setShowInsufficientCredits] = useState(false);
 
   const copyToClipboard = (field: string, text: string) => {
     navigator.clipboard.writeText(text).then(() => {
@@ -161,14 +164,23 @@ export function StrategyResultPage() {
         });
 
         if (!response.ok) {
-          throw new Error(`API error: ${response.status}`);
+          const errorBody = await response.json().catch(() => ({}));
+          throw parseCreditError(response.status, errorBody.error);
         }
 
-        const strategyData: Strategy = await response.json();
+        const strategyData = await response.json() as Strategy & { _meta?: { creditsUsed?: number; creditsRemaining?: number } };
         setStrategy(strategyData);
+        if (typeof strategyData._meta?.creditsUsed === 'number' && typeof strategyData._meta.creditsRemaining === 'number') {
+          announceCreditsChanged({ used: strategyData._meta.creditsUsed, remaining: strategyData._meta.creditsRemaining });
+        }
         setError(null);
       } catch (err) {
         console.error('Error generating strategy:', err);
+        if (isInsufficientCreditsError(err)) {
+          setShowInsufficientCredits(true);
+          setError(null);
+          return;
+        }
         setError(err instanceof Error ? err.message : 'Failed to generate strategy');
         setTimeout(() => navigate('/strategy'), 2000);
       } finally {
@@ -834,6 +846,7 @@ export function StrategyResultPage() {
 
           </div>
         ) : null}
+        <InsufficientCreditsModal open={showInsufficientCredits} onClose={() => setShowInsufficientCredits(false)} />
       </div>
     </div>
   );

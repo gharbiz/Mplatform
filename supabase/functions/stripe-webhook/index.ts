@@ -56,27 +56,19 @@ Deno.serve(async (req: Request) => {
         });
       }
 
-      // Update transaction status to completed
-      await supabase.from("credit_transactions")
-        .update({ status: "completed" })
-        .eq("stripe_session_id", session.id)
-        .eq("user_id", userId);
-
-      // Add credits to user balance
-      const { data: creditRow } = await supabase
-        .from("user_credits")
-        .select("credits")
-        .eq("user_id", userId)
-        .maybeSingle();
-
-      const newBalance = (creditRow?.credits ?? 0) + creditsToAdd;
-
-      await supabase.from("user_credits")
-        .upsert({
-          user_id: userId,
-          credits: newBalance,
-          updated_at: new Date().toISOString(),
-        }, { onConflict: "user_id" });
+      const { error: creditError } = await supabase.rpc("add_credits_from_stripe", {
+        p_user_id: userId,
+        p_amount: creditsToAdd,
+        p_stripe_session_id: session.id,
+        p_pack: pack,
+        p_amount_cents: session.amount_total ?? null,
+      });
+      if (creditError) {
+        console.error("Stripe credit top-up failed", creditError);
+        return new Response(JSON.stringify({ error: "Credit top-up failed" }), {
+          status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
     }
 
     return new Response(JSON.stringify({ received: true }), {

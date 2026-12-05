@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, ChevronRight, Download, ExternalLink, LockKeyhole, RefreshCw, Search, Share2, Sparkles, Users } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
+import { InsufficientCreditsModal } from '../../components/InsufficientCreditsModal';
+import { announceCreditsChanged, isInsufficientCreditsError, parseCreditError, useCreditBalance } from '../../lib/credits';
 
 interface IcpDescription {
   overview: string;
@@ -87,6 +89,8 @@ export function IdealCustomerProfilesPage() {
   const [isSearchingLeads, setIsSearchingLeads] = useState(false);
   const [leadsError, setLeadsError] = useState('');
   const [showRawLead, setShowRawLead] = useState<number | null>(null);
+  const [showInsufficientCredits, setShowInsufficientCredits] = useState(false);
+  const { credits } = useCreditBalance();
 
   const selectedStrategy = useMemo(
     () => strategies.find(strategy => strategy.id === selectedStrategyId) ?? strategies[0] ?? null,
@@ -124,6 +128,10 @@ export function IdealCustomerProfilesPage() {
 
   const generateInsights = async () => {
     if (!selectedStrategy || !selectedStrategy.strategy_data.icp) return;
+    if (credits !== null && credits < 80) {
+      setShowInsufficientCredits(true);
+      return;
+    }
     setIsGenerating(true);
     setError('');
     try {
@@ -141,7 +149,8 @@ export function IdealCustomerProfilesPage() {
         body: JSON.stringify({ mode: 'icp_insights', strategy: selectedStrategy.strategy_data }),
       });
       const result = await response.json();
-      if (!response.ok || !result.prospect || !Array.isArray(result.painPoints)) {
+      if (!response.ok) throw parseCreditError(response.status, result?.error);
+      if (!result.prospect || !Array.isArray(result.painPoints)) {
         throw new Error('Invalid insights response');
       }
       const generatedKb: IcpKnowledgeBase = {
@@ -155,8 +164,10 @@ export function IdealCustomerProfilesPage() {
       setStrategies(previous => previous.map(strategy => strategy.id === selectedStrategy.id
         ? { ...strategy, icp_insights: generatedKb }
         : strategy));
-    } catch {
-      setError('Elsa could not generate the customer insights. Please try again.');
+      announceCreditsChanged({ used: 80, remaining: Number(result._meta?.creditsRemaining ?? 0) });
+    } catch (caught) {
+      if (isInsufficientCreditsError(caught)) setShowInsufficientCredits(true);
+      else setError('Elsa could not generate the customer insights. Please try again.');
     } finally {
       setIsGenerating(false);
     }
@@ -272,7 +283,7 @@ export function IdealCustomerProfilesPage() {
 
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
         <p className="text-sm text-gray-600">This is your free ICP. Elsa uses your strategy to build an actionable knowledge base below.</p>
-        <button onClick={generateInsights} disabled={isGenerating} className="flex items-center justify-center gap-2 px-5 py-3 bg-green-500 hover:bg-green-600 disabled:bg-green-300 text-white text-sm font-semibold rounded-xl transition-colors whitespace-nowrap">
+        <button onClick={generateInsights} disabled={isGenerating || (credits !== null && credits < 80)} className="flex items-center justify-center gap-2 px-5 py-3 bg-green-500 hover:bg-green-600 disabled:bg-green-300 text-white text-sm font-semibold rounded-xl transition-colors whitespace-nowrap">
           {isGenerating ? <RefreshCw size={16} className="animate-spin" /> : <Sparkles size={16} />}
           {isGenerating ? 'Elsa is thinking...' : kb ? 'Refresh knowledge base' : 'Generate knowledge base'}
         </button>
@@ -397,6 +408,7 @@ export function IdealCustomerProfilesPage() {
       ) : null}
 
       <div className="mt-6 flex items-center gap-2 text-xs text-gray-400"><LockKeyhole size={13} /> Generated from your saved strategy and remains private to your account.</div>
+      <InsufficientCreditsModal open={showInsufficientCredits} onClose={() => setShowInsufficientCredits(false)} />
     </div>
   );
 }

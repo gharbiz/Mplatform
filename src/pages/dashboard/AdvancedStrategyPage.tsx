@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, ChevronDown, RefreshCw, Sparkles } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useLanguage } from '../../lib/i18n';
+import { InsufficientCreditsModal } from '../../components/InsufficientCreditsModal';
+import { announceCreditsChanged, isInsufficientCreditsError, parseCreditError, useCreditBalance } from '../../lib/credits';
 
 const MODULE_KEYS = [
   'diagnosis',
@@ -80,6 +82,8 @@ export function AdvancedStrategyPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState('');
+  const [showInsufficientCredits, setShowInsufficientCredits] = useState(false);
+  const { credits } = useCreditBalance();
 
   useEffect(() => {
     if (!id) return;
@@ -115,6 +119,10 @@ export function AdvancedStrategyPage() {
 
   const generateVersion = async () => {
     if (!strategy) return;
+    if (credits !== null && credits < 50) {
+      setShowInsufficientCredits(true);
+      return;
+    }
     setIsGenerating(true);
     setError('');
     try {
@@ -135,7 +143,8 @@ export function AdvancedStrategyPage() {
         }),
       });
       const result = await response.json();
-      if (!response.ok || !isStrategyContent(result)) throw new Error('invalid');
+      if (!response.ok) throw parseCreditError(response.status, result?.error);
+      if (!isStrategyContent(result)) throw new Error('invalid');
 
       const content = Object.fromEntries(MODULE_KEYS.map(key => [key, result[key]])) as StrategyContent;
       const { data: saved, error: saveError } = await supabase
@@ -158,8 +167,10 @@ export function AdvancedStrategyPage() {
       setVersions(previous => [newVersion, ...previous]);
       setSelectedVersionId(newVersion.id);
       setOpenModule('diagnosis');
-    } catch {
-      setError('adv.error');
+      announceCreditsChanged({ used: 50, remaining: Number(result._meta?.creditsRemaining ?? 0) });
+    } catch (caught) {
+      if (isInsufficientCreditsError(caught)) setShowInsufficientCredits(true);
+      else setError('adv.error');
     } finally {
       setIsGenerating(false);
     }
@@ -190,7 +201,7 @@ export function AdvancedStrategyPage() {
         </div>
         <button
           onClick={generateVersion}
-          disabled={isGenerating}
+          disabled={isGenerating || (credits !== null && credits < 50)}
           className="flex items-center justify-center gap-2 px-5 py-3 bg-green-500 hover:bg-green-600 disabled:bg-green-300 text-white text-sm font-semibold rounded-xl transition-colors whitespace-nowrap"
         >
           {isGenerating ? <RefreshCw size={16} className="animate-spin" /> : <Sparkles size={16} />}
@@ -201,6 +212,7 @@ export function AdvancedStrategyPage() {
       {error && (
         <div className="mb-6 p-4 bg-red-50 border border-red-100 text-red-600 rounded-xl text-sm">{t(error)}</div>
       )}
+      <InsufficientCreditsModal open={showInsufficientCredits} onClose={() => setShowInsufficientCredits(false)} />
 
       {!selectedVersion ? (
         <div className="py-16 text-center bg-white rounded-2xl border border-gray-200">

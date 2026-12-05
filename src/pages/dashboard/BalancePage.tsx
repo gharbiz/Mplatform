@@ -18,6 +18,9 @@ interface Transaction {
   amount_cents: number | null;
   pack: string | null;
   description: string | null;
+  action: string | null;
+  credits_used: number | null;
+  balance_after: number | null;
   status: string;
   created_at: string;
 }
@@ -44,7 +47,7 @@ export function BalancePage() {
 
     const [creditsRes, txRes] = await Promise.all([
       supabase.from('user_credits').select('credits, plan, renewal_date, used_this_month').eq('user_id', session.user.id).maybeSingle(),
-      supabase.from('credit_transactions').select('id, type, credits, amount_cents, pack, description, status, created_at').eq('user_id', session.user.id).order('created_at', { ascending: false }).limit(20),
+      supabase.from('credit_transactions').select('id, type, credits, amount_cents, pack, description, action, credits_used, balance_after, status, created_at').eq('user_id', session.user.id).order('created_at', { ascending: false }).limit(20),
     ]);
 
     if (creditsRes.data) {
@@ -235,13 +238,14 @@ export function BalancePage() {
                     </div>
                     <div>
                       <p className="text-sm font-medium text-gray-900">
-                        {tx.type === 'purchase' ? t('balance.purchase') :
+                        {tx.action || (tx.type === 'purchase' ? t('balance.purchase') :
                          tx.type === 'consumption' ? t('balance.consumption') :
-                         tx.type === 'refill' ? t('balance.refill') : t('balance.refund')}
+                         tx.type === 'refill' ? t('balance.refill') : t('balance.refund'))}
                         {tx.pack && ` — ${tx.pack} ${t('balance.credits')}`}
                       </p>
                       <p className="text-xs text-gray-400">
                         {new Date(tx.created_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                        {tx.credits_used ? ` · ${tx.credits_used} ${t('credits.used')}` : ''}
                       </p>
                     </div>
                   </div>
@@ -251,6 +255,9 @@ export function BalancePage() {
                     </p>
                     {tx.amount_cents && (
                       <p className="text-xs text-gray-400">${(tx.amount_cents / 100).toFixed(2)}</p>
+                    )}
+                    {tx.balance_after !== null && (
+                      <p className="text-xs text-gray-500">{t('credits.balanceAfter')}: {tx.balance_after}</p>
                     )}
                     {tx.status === 'pending' && (
                       <span className="inline-block mt-0.5 text-xs text-orange-600 font-medium">{t('balance.pending')}</span>

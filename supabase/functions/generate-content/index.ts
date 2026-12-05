@@ -114,6 +114,30 @@ const corsHeaders = {
 const DAILY_CONTENT_QUOTA = 150; // v1.1: separate, higher-volume quota than generate-strategy
 const SMM_MAX_TOKENS = 5000; // v1.1: bumped from 4000 — anchors + contributions add tokens
 const MARKETING_STRATEGY_MAX_TOKENS = 8000; // deepseek-chat ceiling; ten modules need the room
+const CREDIT_COSTS = {
+  icp_insights: 80,
+  marketing_strategy: 50,
+  drafts: 50,
+  smm_strategy: 20,
+} as const;
+const INSUFFICIENT_CREDITS_MESSAGE = "Crédits insuffisants. Rechargez votre compte pour continuer.";
+
+async function deductCredits(admin: any, userId: string, amount: number, action: string): Promise<number> {
+  const { data, error } = await admin.rpc("deduct_credits", {
+    p_user_id: userId,
+    p_amount: amount,
+    p_action: action,
+  });
+  if (error) throw new Error("Credit deduction failed");
+  return Number(data);
+}
+
+function creditErrorResponse(status: number, error: string): Response {
+  return new Response(JSON.stringify({ error }), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
 
 function envFirst(names: string[]): string | undefined {
   for (const n of names) {
@@ -527,6 +551,7 @@ Deno.serve(async (req: Request) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const supabaseAdmin = supabaseUrl && serviceRoleKey ? createClient(supabaseUrl, serviceRoleKey) : null;
+  let userId: string | null = null;
 
   if (supabaseAdmin) {
     if (!jwt) {
@@ -538,7 +563,7 @@ Deno.serve(async (req: Request) => {
       return new Response(JSON.stringify({ error: "Invalid or expired session" }),
         { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
-    const userId = userData.user.id;
+    userId = userData.user.id;
 
     try {
       const today = new Date().toISOString().slice(0, 10);
@@ -579,6 +604,17 @@ Deno.serve(async (req: Request) => {
     }
     if ((body.mode === "drafts" || body.mode === "hooks") && (!body.selectedTopic || !body.postType)) {
       return new Response(JSON.stringify({ error: "A topic and post type are required" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
+    const creditCost = CREDIT_COSTS[body.mode as keyof typeof CREDIT_COSTS] ?? 0;
+    if (creditCost > 0) {
+      if (!supabaseAdmin || !userId) return creditErrorResponse(401, "Authentication required");
+      const { data: balance, error: balanceError } = await supabaseAdmin.rpc("check_credits", {
+        p_user_id: userId,
+        p_amount: creditCost,
+      });
+      if (balanceError) return creditErrorResponse(500, "Credit service unavailable");
+      if (Number(balance) < creditCost) return creditErrorResponse(402, INSUFFICIENT_CREDITS_MESSAGE);
     }
     if (body.mode === "hooks" && !body.selectedDraft) {
       return new Response(JSON.stringify({ error: "A selected draft is required" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -666,8 +702,9 @@ Deno.serve(async (req: Request) => {
         }
       }
       if (!strategyOutput) throw new Error("Failed to parse marketing strategy JSON");
+      const creditsRemaining = await deductCredits(supabaseAdmin!, userId!, creditCost, "marketing_strategy");
       return new Response(
-        JSON.stringify({ ...(strategyOutput as object), _meta: { validationWarnings: validation, generatedAt: new Date().toISOString() } }),
+        JSON.stringify({ ...(strategyOutput as object), _meta: { validationWarnings: validation, generatedAt: new Date().toISOString(), creditsUsed: creditCost, creditsRemaining } }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
@@ -698,14 +735,18 @@ Deno.serve(async (req: Request) => {
         }
       }
       if (!kb) throw new Error("Failed to parse ICP knowledge base JSON");
+      const creditsRemaining = await deductCredits(supabaseAdmin!, userId!, creditCost, "icp_insights");
       return new Response(
-        JSON.stringify({ ...(kb as object), _meta: { validationWarnings: validation, generatedAt: new Date().toISOString() } }),
+        JSON.stringify({ ...(kb as object), _meta: { validationWarnings: validation, generatedAt: new Date().toISOString(), creditsUsed: creditCost, creditsRemaining } }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
 
     if (body.mode !== "smm_strategy") {
       if (parsed === null) throw new Error("Failed to parse model output as JSON");
+      if (body.mode === "drafts") {
+        await deductCredits(supabaseAdmin!, userId!, creditCost, "content_creation");
+      }
       return new Response(JSON.stringify(parsed), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
@@ -741,6 +782,7 @@ Deno.serve(async (req: Request) => {
     if (!smmRaw) throw new Error("Failed to parse SMM strategy JSON");
 
     const computed = computeMarketSizing(smmRaw);
+    const creditsRemaining = await deductCredits(supabaseAdmin!, userId!, creditCost, "smm_strategy");
 
     return new Response(
       JSON.stringify({
@@ -748,6 +790,8 @@ Deno.serve(async (req: Request) => {
         _meta: {
           validationWarnings: validation,
           generatedAt: new Date().toISOString(),
+          creditsUsed: creditCost,
+          creditsRemaining,
         },
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },

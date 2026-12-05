@@ -856,12 +856,16 @@ Deno.serve(async (req: Request) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const supabaseAdmin = supabaseUrl && serviceRoleKey ? createClient(supabaseUrl, serviceRoleKey) : null;
+  let userId: string | null = null;
 
   if (supabaseAdmin) {
     let subject: string | null = null;
     if (jwt) {
       const { data: userData } = await supabaseAdmin.auth.getUser(jwt);
-      if (userData?.user) subject = "user:" + userData.user.id;
+      if (userData?.user) {
+        userId = userData.user.id;
+        subject = "user:" + userId;
+      }
     }
     if (!subject) {
       const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "unknown";
@@ -901,6 +905,19 @@ Deno.serve(async (req: Request) => {
     const body: StrategyRequest = await req.json();
     const { website, businessName, businessModel, companyAge, teamSize, geographicMarket } = body;
     const language = body.language === "en" ? "en" : "fr";
+
+    if (supabaseAdmin && userId && !body.onlyAnalysis) {
+      const { data: balance, error: balanceError } = await supabaseAdmin.rpc("check_credits", {
+        p_user_id: userId,
+        p_amount: 50,
+      });
+      if (balanceError) {
+        return new Response(JSON.stringify({ error: "Credit service unavailable" }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+      if (Number(balance) < 50) {
+        return new Response(JSON.stringify({ error: "Crédits insuffisants. Rechargez votre compte pour continuer." }), { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+    }
     const langInstruction = language === "fr"
       ? "IMPORTANT: Generate ALL human-readable content in French. All text fields, descriptions, tactics, the prospecting kit and timeline must be written in French."
       : "IMPORTANT: Generate ALL human-readable content in English.";
@@ -1093,6 +1110,19 @@ Deno.serve(async (req: Request) => {
 
     const estimatedClaims = scanEstimatedClaims(strategy); // v2.2
 
+    let creditsRemaining: number | null = null;
+    if (supabaseAdmin && userId) {
+      const { data, error: deductionError } = await supabaseAdmin.rpc("deduct_credits", {
+        p_user_id: userId,
+        p_amount: 50,
+        p_action: "marketing_strategy",
+      });
+      if (deductionError) {
+        return new Response(JSON.stringify({ error: "Credit deduction failed" }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+      creditsRemaining = Number(data);
+    }
+
     const responsePayload = {
       ...strategy,
       // v2.5: deterministic passthrough of the form's own declarations (NOT LLM-generated,
@@ -1109,6 +1139,7 @@ Deno.serve(async (req: Request) => {
         validationWarnings: validation,
         estimatedClaims, // tactics/prospectingKit figures that are planning assumptions, not sourced facts
         generatedAt: new Date().toISOString(),
+        ...(creditsRemaining === null ? {} : { creditsUsed: 50, creditsRemaining }),
       },
     };
 

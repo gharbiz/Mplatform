@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useLanguage } from '../../lib/i18n';
+import { useCreditBalance } from '../../lib/credits';
 
 export function DashboardLayout() {
   const navigate = useNavigate();
@@ -14,7 +15,7 @@ export function DashboardLayout() {
   const [isJourneyOpen, setIsJourneyOpen] = useState(false);
   const [counts, setCounts] = useState({ businesses: 0, strategies: 0, content: 0 });
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [creditBalance, setCreditBalance] = useState<number | null>(null);
+  const { credits: creditBalance } = useCreditBalance();
 
   const navItems = [
     { to: '/dashboard/businesses', icon: Briefcase, label: t('dash.myBusinesses') },
@@ -38,16 +39,6 @@ export function DashboardLayout() {
       setCounts({ businesses: b.count ?? 0, strategies: s.count ?? 0, content: c.count ?? 0 });
     };
     fetchCounts();
-  }, []);
-
-  useEffect(() => {
-    const fetchCredits = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) return;
-      const { data } = await supabase.from('user_credits').select('credits').eq('user_id', session.user.id).maybeSingle();
-      if (data) setCreditBalance(data.credits);
-    };
-    fetchCredits();
   }, []);
 
   const handleLogout = async () => {

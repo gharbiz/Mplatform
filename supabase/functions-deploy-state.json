@@ -7,11 +7,11 @@
     },
     "generate-content": {
       "hasChanged": false,
-      "hash": "9899f2afa6360935ca10f4e8371e64aa0bf5c0f895d714ef16304e7523578bcc"
+      "hash": "0efa1e1d079016cbc6472b0a9774db7187165d8c5391b744c4ce3c328e587b27"
     },
     "generate-strategy": {
       "hasChanged": false,
-      "hash": "752832d7159ea940f51270b77db308d61cf01a5e960640c7335759c47ea50ab7"
+      "hash": "139f462fde9509348a156327322464105fad4954bf58ec3d349516de86cfe2dc"
     },
     "scrape-technology": {
       "hasChanged": false,
@@ -23,7 +23,7 @@
     },
     "stripe-webhook": {
       "hasChanged": false,
-      "hash": "797e091bcb9f8911f6c1b12fcded30b9954b5ae5977150b2be46b37f088e212a"
+      "hash": "30640c73cf827a307d968221f076ddcde6cdc0d12005b18bb675ab0fff47a6d3"
     }
   }
 }
