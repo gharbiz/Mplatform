@@ -455,6 +455,11 @@ const translations = {
     'balance.refill': 'Refill',
     'balance.refund': 'Refund',
     'balance.pending': 'Pending',
+    'balance.pendingActivationTitle': 'Purchase awaiting manual activation',
+    'balance.pendingActivationDesc': '{credits} credits will be added after your payment is validated.',
+    'balance.zeroTitle': 'Your credit balance is empty',
+    'balance.zeroDescription': 'Start a new purchase to continue generating your marketing assets.',
+    'balance.buyMore': 'Buy credits',
     'balance.confirmTitle': 'Confirm your purchase',
     'balance.confirmDesc': 'You are about to buy {credits} credits for ${price}. Confirm?',
     'balance.cancel': 'Cancel',
@@ -474,7 +479,7 @@ const translations = {
     'checkout.discountApplied': 'Discount applied',
     'checkout.subtotal': 'Subtotal',
     'checkout.totalToPay': 'Total to pay',
-    'checkout.instantCredits': 'Credits are added instantly after payment',
+    'checkout.instantCredits': 'Credits are added after manual payment validation',
     'checkout.monthlyRenew': 'Monthly automatic renewal',
     'checkout.chooseMethod': 'Choose a payment method',
     'checkout.payWithStripe': 'Pay with Stripe',
@@ -489,7 +494,7 @@ const translations = {
     'checkout.dataProtected': 'Your data is protected',
     'checkout.legalNotice': 'By continuing, you accept our terms and conditions of sale',
     'checkout.successTitle': 'Payment successful!',
-    'checkout.successDesc': 'Your credits have been added to your balance. Redirecting...',
+    'checkout.successDesc': 'Your payment was received. Credits will be added after manual validation. Redirecting...'
   },
   fr: {
     // Navigation
@@ -932,6 +937,11 @@ const translations = {
     'balance.refill': 'Recharge',
     'balance.refund': 'Remboursement',
     'balance.pending': 'En attente',
+    'balance.pendingActivationTitle': 'Achat en attente d’activation manuelle',
+    'balance.pendingActivationDesc': '{credits} crédits seront ajoutés après validation de votre paiement.',
+    'balance.zeroTitle': 'Votre solde de crédits est vide',
+    'balance.zeroDescription': 'Lancez un nouvel achat pour continuer à générer vos contenus marketing.',
+    'balance.buyMore': 'Acheter des crédits',
     'balance.confirmTitle': 'Confirmez votre achat',
     'balance.confirmDesc': 'Vous êtes sur le point d\'acheter {credits} crédits pour ${price}. Confirmer ?',
     'balance.cancel': 'Annuler',
@@ -951,7 +961,7 @@ const translations = {
     'checkout.discountApplied': 'Remise appliquée',
     'checkout.subtotal': 'Sous-total',
     'checkout.totalToPay': 'Total à payer',
-    'checkout.instantCredits': 'Les crédits sont ajoutés instantanément après paiement',
+    'checkout.instantCredits': 'Les crédits sont ajoutés après validation manuelle du paiement',
     'checkout.monthlyRenew': 'Renouvellement mensuel automatique',
     'checkout.chooseMethod': 'Choisir une méthode de paiement',
     'checkout.payWithStripe': 'Payer avec Stripe',
@@ -966,7 +976,7 @@ const translations = {
     'checkout.dataProtected': 'Vos données sont protégées',
     'checkout.legalNotice': 'En continuant, vous acceptez nos conditions générales de vente',
     'checkout.successTitle': 'Paiement réussi !',
-    'checkout.successDesc': 'Vos crédits ont été ajoutés à votre solde. Redirection...',
+    'checkout.successDesc': 'Votre paiement a été reçu. Les crédits seront ajoutés après validation manuelle. Redirection...'
   },
 };
 

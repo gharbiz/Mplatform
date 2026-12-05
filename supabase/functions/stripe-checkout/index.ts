@@ -63,7 +63,7 @@ Deno.serve(async (req: Request) => {
 
     const origin = req.headers.get("origin") || "https://bolt.new";
     const successUrl = `${origin}/checkout?status=success&session_id={CHECKOUT_SESSION_ID}`;
-    const cancelUrl = `${origin}/balance?status=cancelled`;
+    const cancelUrl = `${origin}/dashboard/balance?status=cancelled`;
 
     const session = await stripe.checkout.sessions.create({
       payment_method_types: method === "card" ? ["card"] : method === "paypal" ? ["paypal"] : ["card"],
@@ -84,19 +84,6 @@ Deno.serve(async (req: Request) => {
       },
       success_url: successUrl,
       cancel_url: cancelUrl,
-    });
-
-    // Record a pending transaction
-    await supabase.from("credit_transactions").insert({
-      user_id: userId,
-      type: "purchase",
-      credits: selected.credits,
-      amount_cents: selected.priceCents,
-      currency: "usd",
-      stripe_session_id: session.id,
-      pack,
-      description: `${selected.name} pack — ${selected.credits} credits`,
-      status: "pending",
     });
 
     return new Response(JSON.stringify({

@@ -22,6 +22,8 @@ interface Transaction {
   credits_used: number | null;
   balance_after: number | null;
   status: string;
+  activated: boolean;
+  activated_at: string | null;
   created_at: string;
 }
 
@@ -47,7 +49,7 @@ export function BalancePage() {
 
     const [creditsRes, txRes] = await Promise.all([
       supabase.from('user_credits').select('credits, plan, renewal_date, used_this_month').eq('user_id', session.user.id).maybeSingle(),
-      supabase.from('credit_transactions').select('id, type, credits, amount_cents, pack, description, action, credits_used, balance_after, status, created_at').eq('user_id', session.user.id).order('created_at', { ascending: false }).limit(20),
+      supabase.from('credit_transactions').select('id, type, credits, amount_cents, pack, description, action, credits_used, balance_after, status, activated, activated_at, created_at').eq('user_id', session.user.id).order('created_at', { ascending: false }).limit(20),
     ]);
 
     if (creditsRes.data) {
@@ -64,6 +66,9 @@ export function BalancePage() {
   const selectedPackData = PACKS.find(p => p.id === selectedPack);
   const planCredits = creditData ? creditData.credits + creditData.used_this_month : 200;
   const usedPercent = creditData && planCredits > 0 ? Math.min(100, (creditData.used_this_month / planCredits) * 100) : 0;
+  const pendingPurchaseCredits = transactions
+    .filter(transaction => transaction.type === 'purchase' && transaction.status === 'pending' && !transaction.activated)
+    .reduce((total, transaction) => total + Math.max(transaction.credits, 0), 0);
   const renewalDate = creditData?.renewal_date
     ? new Date(creditData.renewal_date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
     : '';
@@ -138,6 +143,26 @@ export function BalancePage() {
               />
             </div>
           </div>
+
+          {pendingPurchaseCredits > 0 && (
+            <div className="mt-5 flex items-start gap-3 rounded-xl bg-white/10 border border-white/20 px-4 py-3">
+              <Clock size={18} className="text-white/80 mt-0.5 flex-shrink-0" />
+              <div>
+                <p className="text-sm font-semibold text-white">{t('balance.pendingActivationTitle')}</p>
+                <p className="text-xs text-white/70 mt-1">{t('balance.pendingActivationDesc', { credits: pendingPurchaseCredits })}</p>
+              </div>
+            </div>
+          )}
+
+          {creditData?.credits === 0 && (
+            <div className="mt-5 rounded-xl bg-amber-300/15 border border-amber-200/30 px-4 py-3">
+              <p className="text-sm font-semibold text-white">{t('balance.zeroTitle')}</p>
+              <p className="text-xs text-white/70 mt-1">{t('balance.zeroDescription')}</p>
+              <button onClick={() => navigate('/checkout?pack=200')} className="mt-3 inline-flex rounded-lg bg-white px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 transition-colors">
+                {t('balance.buyMore')}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -230,9 +255,9 @@ export function BalancePage() {
                 <div key={tx.id} className="flex items-center justify-between px-5 py-4 hover:bg-gray-50 transition-colors">
                   <div className="flex items-center gap-3">
                     <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 ${
-                      tx.type === 'purchase' ? 'bg-green-100' : tx.type === 'consumption' ? 'bg-orange-100' : 'bg-blue-100'
+                      tx.type === 'purchase' && tx.status === 'pending' ? 'bg-orange-100' : tx.type === 'purchase' ? 'bg-green-100' : tx.type === 'consumption' ? 'bg-orange-100' : 'bg-blue-100'
                     }`}>
-                      {tx.type === 'purchase' ? <CheckCircle2 size={18} className="text-green-600" /> :
+                      {tx.type === 'purchase' && tx.status === 'pending' ? <Clock size={18} className="text-orange-600" /> : tx.type === 'purchase' ? <CheckCircle2 size={18} className="text-green-600" /> :
                        tx.type === 'consumption' ? <TrendingUp size={18} className="text-orange-600" /> :
                        <Sparkles size={18} className="text-blue-600" />}
                     </div>

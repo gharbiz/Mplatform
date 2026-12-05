@@ -27,7 +27,7 @@ export function CheckoutPage() {
   useEffect(() => {
     if (status === 'success' && sessionId) {
       // Payment was successful — redirect to balance after a brief delay
-      const timer = setTimeout(() => navigate('/balance'), 2000);
+      const timer = setTimeout(() => navigate('/dashboard/balance'), 2000);
       return () => clearTimeout(timer);
     }
   }, [status, sessionId, navigate]);
@@ -115,7 +115,7 @@ export function CheckoutPage() {
       <div className="bg-white border-b border-gray-100">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
           <button
-            onClick={() => navigate('/balance')}
+            onClick={() => navigate('/dashboard/balance')}
             className="flex items-center gap-2 text-gray-500 hover:text-gray-800 transition-colors text-sm font-medium"
           >
             <ArrowLeft size={18} />
