@@ -5,7 +5,7 @@
 - French-language app generating marketing/business strategy documents with structured sections: description, needs, problems, ideal client profile, channels, tactics, prospecting kit, calendar.
 - Users generate a strategy, view results, save it; saved strategies accessible on a dedicated page.
 - Pricing page includes a "Coût par élément" section with fixed credit costs per service.
-- Credit-based model now backed by real Stripe payments with manual activation flow (Stripe products already created).
+- Credit-based model backed by real Stripe payments with manual activation flow; three live Stripe products verified and wired to packs (see Decisions).
 
 ## Brand personality & voice
 
@@ -15,19 +15,23 @@
 ## Visual design & UX direction
 
 - Dashboard shows credit tracking: balance, pending purchases awaiting activation, and consumption history (e.g. 200 → −80 ICP → −50 Marketing → −50 Content → −20 SMM → 0).
-- Zero-balance state shows a message prompting a new purchase; the button opens Stripe checkout directly for the 200-credit pack.
-- Saved strategy page: download button top-right; result page (pre-save) has its own export button.
+- Zero-balance state prompts a new purchase; the button opens Stripe checkout directly for a credit pack.
 
 ## Decisions, constraints & rationale
 
-- Pricing "Coût par élément" fixed costs: ICP −80, Marketing Strategy −50, Content Creation −50, SMM Strategy −20.
-- Saved strategy export is Markdown (.md); result page export remains PDF pending confirmation.
+- Credit pack ↔ Stripe product mapping (one-time, EUR), matched in `stripe-checkout` by price amount → product name (accents/underscores normalized), billing real Stripe price IDs:
+  - Populaire — 80 € → 200 crédits (Starter)
+  - Meilleur_rapport — 175 € → 500 crédits (Pro)
+  - Économisez_le_plus — 300 € → 1000 crédits (Enterprise)
+- "Coût par élément" fixed costs: ICP −80, Marketing −50, Content −50, SMM −20.
 - Payment flow (Stripe + Supabase):
-  - Transaction is no longer inserted at checkout time; created only in the confirmed-payment webhook (idempotent — duplicates prevented even with partial index used by history).
-  - Purchases land in `credit_transactions` with status `pending` and a manual `activated` toggle.
-  - Admin flips `activated` to true in Supabase → balance is credited automatically and status becomes `completed`.
-  - Signup bonus (200 free credits) and usage entries are marked as already activated so the toggle never blocks them.
-- Stack: Vite + React (JSX), Tailwind CSS, Lucide React icons; no extra UI/icon packages. Stripe function deployed, build green.
+  - Transaction created only in the `checkout.session.completed` webhook, idempotent per session ID; status `pending` with manual `activated` toggle in Supabase.
+  - Admin flips `activated` → trigger credits balance atomically, status becomes `completed`.
+  - Signup bonus (200 free credits) and usage entries pre-marked activated so the toggle never blocks them.
+- Webhook requirement: Stripe Dashboard endpoint for `checkout.session.completed` must point at the deployed `stripe-webhook` function URL with signing secret matching `STRIPE_WEBHOOK_SECRET`.
+- Verified: `stripe-checkout` and `stripe-webhook` deployed/active, secrets present, typecheck + production build pass.
+- Saved strategy export is Markdown (.md); result page export remains PDF pending confirmation.
+- Stack: Vite + React (JSX), Tailwind CSS, Lucide React icons; no extra UI/icon packages.
 
 ## Open questions & assumptions
 
