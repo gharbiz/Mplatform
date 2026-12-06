@@ -197,14 +197,14 @@ export function BalancePage() {
                   <p className="text-gray-500 text-sm mb-4">{t('balance.credits')}</p>
 
                   <div className="mb-3">
-                    <span className="text-2xl font-bold text-gray-900">${pack.price}</span>
+                    <span className="text-2xl font-bold text-gray-900">€{pack.price}</span>
                     {pack.basePrice > pack.price && (
-                      <span className="text-gray-400 line-through text-sm ml-2">${pack.basePrice}</span>
+                      <span className="text-gray-400 line-through text-sm ml-2">€{pack.basePrice}</span>
                     )}
                   </div>
 
                   <div className="space-y-1 text-xs text-gray-500 mb-4">
-                    <p>${pack.pricePerCredit.toFixed(2)}/{t('balance.credit')}</p>
+                    <p>€{pack.pricePerCredit.toFixed(2)}/{t('balance.credit')}</p>
                     {pack.discount > 0 && (
                       <p className="text-green-600 font-semibold">{t('balance.discount')}: {pack.discount}%</p>
                     )}
@@ -279,7 +279,7 @@ export function BalancePage() {
                       {tx.credits > 0 ? '+' : ''}{tx.credits} {t('balance.credits')}
                     </p>
                     {tx.amount_cents && (
-                      <p className="text-xs text-gray-400">${(tx.amount_cents / 100).toFixed(2)}</p>
+                      <p className="text-xs text-gray-400">€{(tx.amount_cents / 100).toFixed(2)}</p>
                     )}
                     {tx.balance_after !== null && (
                       <p className="text-xs text-gray-500">{t('credits.balanceAfter')}: {tx.balance_after}</p>
@@ -295,7 +295,7 @@ export function BalancePage() {
         )}
       </div>
 
-      {/* Confirmation modal for purchases >= $200 */}
+      {/* Confirmation modal for purchases >= 200 € */}
       {showConfirm && selectedPackData && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40">
           <div className="bg-white rounded-2xl p-8 max-w-md w-full shadow-2xl animate-in fade-in zoom-in-95 duration-200">

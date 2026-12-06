@@ -7,11 +7,17 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
 };
 
-const PACKS: Record<string, { credits: number; priceCents: number; name: string }> = {
-  "200": { credits: 200, priceCents: 8000, name: "Starter" },
-  "500": { credits: 500, priceCents: 17500, name: "Pro" },
-  "1000": { credits: 1000, priceCents: 30000, name: "Enterprise" },
+const PACKS: Record<string, { credits: number; priceCents: number; name: string; productNames: string[] }> = {
+  "200": { credits: 200, priceCents: 8000, name: "Starter", productNames: ["populaire", "popular"] },
+  "500": { credits: 500, priceCents: 17500, name: "Pro", productNames: ["meilleurrapport", "bestvalue", "pro"] },
+  "1000": { credits: 1000, priceCents: 30000, name: "Enterprise", productNames: ["economisezleplus", "savethemost", "enterprise"] },
 };
+
+const normalizeProductName = (value: string): string => value
+  .toLowerCase()
+  .normalize("NFD")
+  .replace(/[\u0300-\u036f]/g, "")
+  .replace(/[^a-z0-9]/g, "");
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
@@ -60,6 +66,27 @@ Deno.serve(async (req: Request) => {
     }
 
     const selected = PACKS[pack];
+    const prices = await stripe.prices.list({
+      active: true,
+      type: "one_time",
+      currency: "eur",
+      limit: 100,
+      expand: ["data.product"],
+    });
+    const matchingPrices = prices.data.filter(price => price.unit_amount === selected.priceCents);
+    const namedPrice = matchingPrices.find(price => {
+      const productName = typeof price.product === "object" && "name" in price.product
+        ? normalizeProductName(String(price.product.name))
+        : "";
+      return selected.productNames.includes(productName);
+    });
+    const stripePrice = namedPrice ?? (matchingPrices.length === 1 ? matchingPrices[0] : null);
+
+    if (!stripePrice) {
+      return new Response(JSON.stringify({ error: "Stripe price is not configured for this pack" }), {
+        status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
     const origin = req.headers.get("origin") || "https://bolt.new";
     const successUrl = `${origin}/checkout?status=success&session_id={CHECKOUT_SESSION_ID}`;
@@ -70,11 +97,7 @@ Deno.serve(async (req: Request) => {
       mode: "payment",
       customer_email: userEmail,
       line_items: [{
-        price_data: {
-          currency: "usd",
-          product_data: { name: `${selected.name} — ${selected.credits} credits` },
-          unit_amount: selected.priceCents,
-        },
+        price: stripePrice.id,
         quantity: 1,
       }],
       metadata: {

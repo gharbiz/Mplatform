@@ -6,8 +6,8 @@ import { useLanguage } from '../lib/i18n';
 
 const TIERS = [
   { credits: 200, price: 80, basePrice: 80 },
-  { credits: 500, price: 180, basePrice: 200 },
-  { credits: 1000, price: 340, basePrice: 400 },
+  { credits: 500, price: 175, basePrice: 200 },
+  { credits: 1000, price: 300, basePrice: 400 },
 ];
 
 export function PricingPage() {
@@ -99,14 +99,14 @@ export function PricingPage() {
                 <p className="text-gray-500 text-sm mb-8">{t('pricing.monthlyRenew')}</p>
 
                 <div className="mb-8">
-                  <span className="text-4xl font-bold text-green-500 align-top mt-3 mr-1">$</span>
+                  <span className="text-4xl font-bold text-green-500 align-top mt-3 mr-1">€</span>
                   <span className="text-7xl font-extrabold text-green-500">{tier.price}</span>
                 </div>
 
                 <div className="space-y-2 text-sm text-gray-600 mb-10">
                   <p>
                     {t('pricing.originalPrice')}{' '}
-                    <span className="font-semibold text-gray-900">${tier.basePrice}</span>
+                    <span className="font-semibold text-gray-900">€{tier.basePrice}</span>
                   </p>
                   <p>
                     {t('pricing.discount')}{' '}
@@ -117,7 +117,7 @@ export function PricingPage() {
                   <p>
                     {t('pricing.totalSaved')}{' '}
                     <span className={`font-semibold ${saved > 0 ? 'text-green-600' : 'text-gray-900'}`}>
-                      ${saved}
+                      €{saved}
                     </span>
                   </p>
                 </div>

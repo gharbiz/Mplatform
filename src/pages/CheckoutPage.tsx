@@ -141,7 +141,7 @@ export function CheckoutPage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-gray-500">{t('checkout.pricePerCredit')}</span>
-                <span className="text-gray-900 font-medium">${pack.pricePerCredit.toFixed(2)}/{t('balance.credit')}</span>
+                <span className="text-gray-900 font-medium">€{pack.pricePerCredit.toFixed(2)}/{t('balance.credit')}</span>
               </div>
               {pack.discount > 0 && (
                 <div className="flex justify-between">
@@ -152,16 +152,16 @@ export function CheckoutPage() {
               <div className="flex justify-between">
                 <span className="text-gray-500">{t('checkout.subtotal')}</span>
                 {pack.basePrice > pack.price ? (
-                  <span className="text-gray-400 line-through">${pack.basePrice}</span>
+                  <span className="text-gray-400 line-through">€{pack.basePrice}</span>
                 ) : (
-                  <span className="text-gray-900 font-medium">${pack.basePrice}</span>
+                  <span className="text-gray-900 font-medium">€{pack.basePrice}</span>
                 )}
               </div>
 
               <div className="border-t border-gray-100 pt-4 mt-4">
                 <div className="flex justify-between items-baseline">
                   <span className="text-gray-900 font-semibold">{t('checkout.totalToPay')}</span>
-                  <span className="text-3xl font-extrabold text-blue-600">${pack.price}</span>
+                  <span className="text-3xl font-extrabold text-blue-600">€{pack.price}</span>
                 </div>
               </div>
             </div>
@@ -315,7 +315,7 @@ export function CheckoutPage() {
                 ) : (
                   <>
                     <Lock size={18} />
-                    {t('checkout.pay')} ${pack.price}
+                    {t('checkout.pay')} €{pack.price}
                   </>
                 )}
               </button>
