@@ -123,7 +123,7 @@ export function PricingPage() {
                 </div>
 
                 <button
-                  onClick={() => navigate('/signup')}
+                  onClick={() => navigate('/dashboard/balance')}
                   className="w-full py-4 px-8 bg-blue-500 hover:bg-blue-600 text-white font-bold text-lg rounded-full shadow-lg hover:shadow-xl transition-all duration-200"
                 >
                   {t('pricing.buyCredits')}
