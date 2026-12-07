@@ -115,7 +115,7 @@ export function SavedStrategyPage() {
     if (!row) return;
     if (!confirm('Delete this strategy?')) return;
     await supabase.from('marketing_strategies').delete().eq('id', row.id);
-    navigate('/dashboard/strategies');
+    navigate('/dashboard/businesses');
   };
 
   const downloadMarkdown = () => {
@@ -215,7 +215,7 @@ export function SavedStrategyPage() {
   if (error || !row) {
     return (
       <div className="p-8">
-        <button onClick={() => navigate('/dashboard/strategies')} className="flex items-center gap-2 text-gray-600 hover:text-blue-600 transition-colors font-medium mb-8">
+        <button onClick={() => navigate('/dashboard/businesses')} className="flex items-center gap-2 text-gray-600 hover:text-blue-600 transition-colors font-medium mb-8">
           <ArrowLeft size={20} /> Back to strategies
         </button>
         <div className="flex flex-col items-center justify-center py-32 text-center">
@@ -232,7 +232,7 @@ export function SavedStrategyPage() {
     <div className="p-6 sm:p-8 max-w-screen-xl mx-auto">
       {/* Back + actions */}
       <div className="flex items-center justify-between mb-6">
-        <button onClick={() => navigate('/dashboard/strategies')} className="flex items-center gap-2 text-gray-600 hover:text-blue-600 transition-colors font-medium">
+        <button onClick={() => navigate('/dashboard/businesses')} className="flex items-center gap-2 text-gray-600 hover:text-blue-600 transition-colors font-medium">
           <ArrowLeft size={20} /> Back to strategies
         </button>
         <div className="flex gap-2">
