@@ -23,7 +23,7 @@ const L = {
     emptyDesc: 'Créez votre première stratégie marketing à partir du site web de votre client : l\'IA génère la cible, les canaux et le kit de prospection.',
     noResult: 'Aucune stratégie ne correspond à cette recherche.',
     tactics: 'tactiques',
-    confirmDel: 'Supprimer définitivement cette stratégie ?',
+    confirmDel: 'Supprimer définitivement la stratégie de « {name} » ?\n\nAttention : toutes les données liées à ce client seront aussi supprimées :\n• profil client idéal (ICP)\n• analyse SMM : TAM, SAM, SOM et buyer personas\n• scan technologique\n• versions de stratégie avancée\n\nCette action est irréversible.',
     del: 'Supprimer',
     open: 'Ouvrir',
     count: '{n} stratégie(s)',
@@ -38,7 +38,7 @@ const L = {
     emptyDesc: 'Create your first marketing strategy from your client\'s website: the AI generates the target, channels and prospecting kit.',
     noResult: 'No strategy matches this search.',
     tactics: 'tactics',
-    confirmDel: 'Permanently delete this strategy?',
+    confirmDel: 'Permanently delete the strategy for "{name}"?\n\nWarning: all data linked to this client will also be deleted:\n• ideal customer profile (ICP)\n• SMM analysis: TAM, SAM, SOM and buyer personas\n• technology scan\n• advanced strategy versions\n\nThis cannot be undone.',
     del: 'Delete',
     open: 'Open',
     count: '{n} strategy(ies)',
@@ -68,7 +68,8 @@ export function MarketingStrategiesPage() {
   }, []);
 
   const handleDelete = async (id: string) => {
-    if (!confirm(l.confirmDel)) return;
+    const target = strategies.find(s => s.id === id);
+    if (!confirm(l.confirmDel.replace('{name}', target?.business_name ?? ''))) return;
     await supabase.from('marketing_strategies').delete().eq('id', id);
     setStrategies(prev => prev.filter(s => s.id !== id));
   };
