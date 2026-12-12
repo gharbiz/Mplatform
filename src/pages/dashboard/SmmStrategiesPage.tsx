@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Briefcase, ChevronRight, Cpu, Download, LockKeyhole, Megaphone, RefreshCw, Share2, Sparkles, Target, TrendingUp, Users } from 'lucide-react';
+import {
+  AlertTriangle, ArrowLeft, Briefcase, Check, ChevronRight, Copy, Cpu, Download, ExternalLink, LockKeyhole, Megaphone,
+  RefreshCw, ShieldCheck, Sparkles, Target, Trash2, TrendingUp, Users,
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
+import { useLanguage } from '../../lib/i18n';
 import { InsufficientCreditsModal } from '../../components/InsufficientCreditsModal';
 import { announceCreditsChanged, isInsufficientCreditsError, parseCreditError, useCreditBalance } from '../../lib/credits';
 
@@ -24,16 +28,8 @@ interface StrategyRecord {
   tech_stack?: TechItem[] | null;
 }
 
-interface MarketContribution {
-  source: string;
-  customers: number;
-  anchor?: string;
-}
-
-interface MarketFilter {
-  criterion: string;
-  justification: string;
-}
+interface MarketContribution { source: string; customers: number; anchor?: string }
+interface MarketFilter { criterion: string; justification: string }
 
 interface MarketLayer {
   description: string;
@@ -41,19 +37,18 @@ interface MarketLayer {
   acv: number;
   marketValue: number;
   rationale: string;
-  basedOnEstimates?: boolean; // true if any input behind this figure is tagged "estimate"
-  contributions?: MarketContribution[]; // SOM only — the named contributions summed to get potentialCustomers
-  // v1.3 (generate-content):
-  targetSector?: string; // TAM only — the specific named sector, not a generic bucket
-  filters?: MarketFilter[]; // SAM only — the explicit criteria behind penetrationOfTam
-  funnelPotentialCustomers?: number; // SOM only — the raw funnel sum, before any capacity cap
-  salesCapacityPerYear?: number | null; // SOM only — how many new customers the team can realistically onboard
-  salesCapacityRationale?: string; // SOM only
-  cappedByCapacity?: boolean; // SOM only — true when capacity, not lead volume, is the binding constraint
-}
-
-function formatNumber(n: number): string {
-  return n.toLocaleString('fr-FR', { maximumFractionDigits: 0 });
+  basedOnEstimates?: boolean;
+  contributions?: MarketContribution[];
+  targetSector?: string;
+  filters?: MarketFilter[];
+  penetrationOfTam?: number;
+  funnelPotentialCustomers?: number;
+  salesCapacityPerYear?: number | null;
+  salesCapacityRationale?: string;
+  cappedByCapacity?: boolean;
+  cappedBySam?: boolean;
+  customersAnchor?: string;
+  sources?: { title: string; link: string }[];
 }
 
 interface Persona {
@@ -75,19 +70,165 @@ interface SmmStrategy {
   personas: Persona[];
 }
 
+type Lang = 'fr' | 'en';
+
+const L = {
+  fr: {
+    back: 'Retour', title: 'Stratégies SMM', subtitle: 'Taille de marché (TAM, SAM, SOM) et buyer personas calculés à partir de votre stratégie et de votre ICP.',
+    addBizTitle: 'Ajoutez d\'abord une entreprise', addBizMsg: 'Il faut une entreprise avec une stratégie marketing pour générer une analyse SMM.', addBizCta: 'Ajouter une entreprise',
+    noStratTitle: 'Générez d\'abord une stratégie marketing', noStratMsg: 'Elsa a besoin d\'une stratégie marketing et d\'un ICP pour calculer TAM, SAM, SOM et les personas.', noStratCta: 'Créer une stratégie',
+    generate: 'Générer l\'analyse', regenerate: 'Régénérer', thinking: 'Elsa calcule…', cost: '20 crédits',
+    generating: 'Elsa calcule votre marché…', generatingDesc: 'Recherche du secteur, calcul TAM → SAM → SOM et construction des personas.', wait: 'Comptez 1 à 2 minutes.',
+    error: 'L\'analyse SMM n\'a pas pu être générée. Réessayez.',
+    del: 'Supprimer l\'analyse', delConfirm: 'Supprimer l\'analyse SMM de « {name} » ?\n\nSeront effacés : TAM, SAM, SOM, buyer personas et scan technologique. La stratégie marketing est conservée.\n\nCette action est irréversible.',
+    copy: 'Copier', copied: 'Copié', download: 'Markdown',
+    sizing: 'Taille de marché', overview: 'Vue d\'ensemble', ofTam: 'du TAM', ofSam: 'du SAM',
+    customers: 'Clients potentiels', acv: 'Valeur annuelle / client', value: 'Valeur de marché', range: 'Fourchette',
+    sector: 'Secteur ciblé', estimates: 'Repose en partie sur des estimations', sourced: 'Chiffre sourcé',
+    filters: 'Filtres appliqués au TAM', funnel: 'Détail du calcul (canaux, année 1)', estimate: 'estimation',
+    capped: 'Plafonné par votre capacité commerciale : {cap} clients/an, contre {funnel} selon le funnel.',
+    cappedSam: 'Plafonné au SAM : le SOM ne peut pas dépasser le marché accessible.',
+    sources: 'Sources de la recherche sectorielle',
+    method: 'Méthode', methodTam: 'TAM = nombre d\'entreprises du secteur × valeur annuelle par client',
+    methodSam: 'SAM = TAM × part retenue par les filtres ({pct})', methodSom: 'SOM = somme des clients gagnables par canal en année 1, plafonnée par la capacité commerciale et par le SAM',
+    cred: 'Indice de crédibilité', credDesc: 'Contrôles automatiques de cohérence, comme le ferait un analyste en due diligence.',
+    chk: {
+      samInTam: 'Le SAM est inclus dans le TAM', somInSam: 'Le SOM est inclus dans le SAM',
+      share: 'Part de marché visée en année 1 : {pct} du SAM', shareOk: 'réaliste pour une jeune entreprise (< 5 %)', shareMid: 'ambitieuse : à justifier (5–10 %)', shareHigh: 'peu crédible pour un investisseur (> 10 %)',
+      tamSourced: 'Nombre d\'entreprises du TAM sourcé', tamEst: 'TAM estimé : à confirmer (INSEE / SIRENE, fédération professionnelle)',
+      capacity: 'Capacité commerciale prise en compte', capacityMissing: 'Capacité commerciale non renseignée : SOM non plafonné',
+      acv: 'Valeur par client cohérente entre TAM, SAM et SOM', acvKo: 'Valeurs par client divergentes entre les niveaux : à justifier',
+    },
+    personas: 'Buyer personas', reports: 'Rend compte à', buying: 'Rôle dans l\'achat',
+    motivations: 'Motivations', pains: 'Points de douleur', kpis: 'KPIs', resp: 'Responsabilités',
+    empty: 'Aucune analyse SMM pour cette entreprise.', emptyDesc: 'Cliquez sur « Générer l\'analyse » pour calculer TAM, SAM, SOM et les personas.',
+    private: 'Votre analyse SMM est privée et enregistrée automatiquement.',
+    tech: 'Scan technologique', techDesc: 'Détecte les technologies utilisées sur {site} (analytics, CRM, publicité, CMS…) pour qualifier les points d\'entrée.',
+    scan: 'Lancer le scan', rescan: 'Relancer le scan', scanning: 'Scan en cours…', noScan: 'Aucun scan effectué pour le moment.',
+    th: ['Technologie', 'Tag', 'Catégories', 'Lien'],
+  },
+  en: {
+    back: 'Back', title: 'SMM strategies', subtitle: 'Market sizing (TAM, SAM, SOM) and buyer personas computed from your strategy and ICP.',
+    addBizTitle: 'Add a business first', addBizMsg: 'You need a business with a marketing strategy before generating an SMM analysis.', addBizCta: 'Add a business',
+    noStratTitle: 'Generate a marketing strategy first', noStratMsg: 'Elsa needs a marketing strategy and ICP to compute TAM, SAM, SOM and personas.', noStratCta: 'Create a strategy',
+    generate: 'Generate analysis', regenerate: 'Regenerate', thinking: 'Elsa is computing…', cost: '20 credits',
+    generating: 'Elsa is sizing your market…', generatingDesc: 'Sector search, TAM → SAM → SOM computation and persona building.', wait: 'Allow 1–2 minutes.',
+    error: 'The SMM analysis could not be generated. Please try again.',
+    del: 'Delete analysis', delConfirm: 'Delete the SMM analysis for "{name}"?\n\nThis erases: TAM, SAM, SOM, buyer personas and technology scan. The marketing strategy is kept.\n\nThis cannot be undone.',
+    copy: 'Copy', copied: 'Copied', download: 'Markdown',
+    sizing: 'Market sizing', overview: 'Overview', ofTam: 'of TAM', ofSam: 'of SAM',
+    customers: 'Potential customers', acv: 'Annual value / customer', value: 'Market value', range: 'Range',
+    sector: 'Target sector', estimates: 'Partly based on estimates', sourced: 'Sourced figure',
+    filters: 'Filters applied to the TAM', funnel: 'Calculation detail (channels, year 1)', estimate: 'estimate',
+    capped: 'Capped by your sales capacity: {cap} customers/year vs {funnel} from the funnel.',
+    cappedSam: 'Capped at the SAM: the SOM cannot exceed the accessible market.',
+    sources: 'Sector research sources',
+    method: 'Method', methodTam: 'TAM = number of companies in the sector × annual value per customer',
+    methodSam: 'SAM = TAM × share kept by the filters ({pct})', methodSom: 'SOM = sum of customers winnable per channel in year 1, capped by sales capacity and by the SAM',
+    cred: 'Credibility index', credDesc: 'Automatic consistency checks, as an analyst would run in due diligence.',
+    chk: {
+      samInTam: 'SAM is included in TAM', somInSam: 'SOM is included in SAM',
+      share: 'Year-1 market share targeted: {pct} of SAM', shareOk: 'realistic for a young company (< 5%)', shareMid: 'ambitious: needs justification (5–10%)', shareHigh: 'not credible to an investor (> 10%)',
+      tamSourced: 'TAM company count is sourced', tamEst: 'TAM is estimated: confirm with official business registries or trade federations',
+      capacity: 'Sales capacity taken into account', capacityMissing: 'Sales capacity missing: SOM not capped',
+      acv: 'Value per customer consistent across TAM, SAM and SOM', acvKo: 'Value per customer differs across levels: needs justification',
+    },
+    personas: 'Buyer personas', reports: 'Reports to', buying: 'Buying role',
+    motivations: 'Motivations', pains: 'Pain points', kpis: 'KPIs', resp: 'Responsibilities',
+    empty: 'No SMM analysis for this business yet.', emptyDesc: 'Click "Generate analysis" to compute TAM, SAM, SOM and personas.',
+    private: 'Your SMM analysis is private and saved automatically.',
+    tech: 'Technology scan', techDesc: 'Detects the technologies used on {site} (analytics, CRM, ads, CMS…) to qualify entry points.',
+    scan: 'Run scan', rescan: 'Run again', scanning: 'Scanning…', noScan: 'No scan yet.',
+    th: ['Technology', 'Tag', 'Categories', 'Link'],
+  },
+};
+
+type Dict = typeof L.fr;
+
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+function formatNumber(n: number, lang: Lang): string {
+  return n.toLocaleString(lang === 'en' ? 'en-GB' : 'fr-FR', { maximumFractionDigits: 0 });
+}
+
+function formatEuro(n: number, lang: Lang): string {
+  const dec = lang === 'en' ? '.' : ',';
+  const f = (x: number, d = 1) => x.toFixed(d).replace(/\.0$/, '').replace('.', dec);
+  if (n >= 1e9) return `${f(n / 1e9)} Md€`;
+  if (n >= 1e6) return `${f(n / 1e6)} M€`;
+  if (n >= 1e3) return `${f(n / 1e3, 0)} k€`;
+  return `${formatNumber(n, lang)} €`;
+}
+
+function pct(n: number, lang: Lang): string {
+  const v = n * 100;
+  const s = v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v.toFixed(2);
+  return `${lang === 'en' ? s : s.replace('.', ',')} %`;
+}
+
+/** Uncertainty band: tighter when the inputs are sourced, wider when estimated (SOM widest). */
+function band(layer: MarketLayer, kind: 'tam' | 'sam' | 'som'): [number, number] {
+  const u = !layer.basedOnEstimates ? 0.15 : kind === 'som' ? 0.4 : 0.3;
+  const v = num(layer.marketValue);
+  return [v * (1 - u), v * (1 + u)];
+}
+
+interface Check { ok: boolean; warn?: boolean; label: string }
+
+function credibilityChecks(s: SmmStrategy, t: Dict, lang: Lang): Check[] {
+  const tamC = num(s.tam.potentialCustomers), samC = num(s.sam.potentialCustomers), somC = num(s.som.potentialCustomers);
+  const share = samC > 0 ? somC / samC : 0;
+  const acvs = [num(s.tam.acv), num(s.sam.acv), num(s.som.acv)].filter(x => x > 0);
+  const acvOk = acvs.length > 0 && Math.max(...acvs) / Math.min(...acvs) <= 1.5;
+  const tamSourced = s.tam.customersAnchor ? s.tam.customersAnchor.trim().toLowerCase() !== 'estimate' : !s.tam.basedOnEstimates;
+  const hasCapacity = typeof s.som.salesCapacityPerYear === 'number' && s.som.salesCapacityPerYear > 0;
+  return [
+    { ok: samC <= tamC, label: t.chk.samInTam },
+    { ok: somC <= samC, label: t.chk.somInSam },
+    {
+      ok: share <= 0.05, warn: share > 0.05 && share <= 0.1,
+      label: `${t.chk.share.replace('{pct}', pct(share, lang))} : ${share <= 0.05 ? t.chk.shareOk : share <= 0.1 ? t.chk.shareMid : t.chk.shareHigh}`,
+    },
+    { ok: tamSourced, label: tamSourced ? t.chk.tamSourced : t.chk.tamEst },
+    { ok: hasCapacity, label: hasCapacity ? t.chk.capacity : t.chk.capacityMissing },
+    { ok: acvOk, label: acvOk ? t.chk.acv : t.chk.acvKo },
+  ];
+}
+
+function toMarkdown(name: string, s: SmmStrategy, t: Dict, lang: Lang): string {
+  const lines = [`# ${t.title} — ${name}`, ''];
+  ([['TAM', s.tam, 'tam'], ['SAM', s.sam, 'sam'], ['SOM', s.som, 'som']] as [string, MarketLayer, 'tam' | 'sam' | 'som'][]).forEach(([label, layer, k]) => {
+    const [lo, hi] = band(layer, k);
+    lines.push(`## ${label} — ${formatEuro(num(layer.marketValue), lang)} (${t.range} ${formatEuro(lo, lang)} – ${formatEuro(hi, lang)})`);
+    if (layer.targetSector) lines.push(`- ${t.sector} : ${layer.targetSector}`);
+    lines.push(`- ${t.customers} : ${formatNumber(num(layer.potentialCustomers), lang)}`, `- ${t.acv} : ${formatEuro(num(layer.acv), lang)}`);
+    if (layer.filters?.length) lines.push(...layer.filters.map(f => `- ${f.criterion} — ${f.justification}`));
+    if (layer.contributions?.length) lines.push(...layer.contributions.map(c => `- ${c.source} : ${formatNumber(num(c.customers), lang)}${c.anchor?.trim().toLowerCase() === 'estimate' ? ` (${t.estimate})` : ''}`));
+    lines.push('', layer.description, '', layer.rationale, '');
+  });
+  lines.push(`## ${t.personas}`);
+  s.personas.forEach(p => lines.push(`### ${p.name} — ${p.role}`, p.description, `- ${t.buying} : ${p.buyingRole}`, `- ${t.pains} : ${p.painPoints.join(' ; ')}`, ''));
+  return lines.join('\n');
+}
+
 export function SmmStrategiesPage() {
   const navigate = useNavigate();
+  const { lang: rawLang } = useLanguage();
+  const lang: Lang = rawLang === 'en' ? 'en' : 'fr';
+  const t = L[lang];
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [strategies, setStrategies] = useState<StrategyRecord[]>([]);
   const [selectedBusinessId, setSelectedBusinessId] = useState('');
   const [smmStrategy, setSmmStrategy] = useState<SmmStrategy | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState('');
-  const [expandedPersona, setExpandedPersona] = useState<number | null>(null);
+  const [expandedPersona, setExpandedPersona] = useState<number | null>(0);
   const [techStack, setTechStack] = useState<TechItem[] | null>(null);
   const [isScrapingTech, setIsScrapingTech] = useState(false);
   const [techError, setTechError] = useState('');
+  const [copied, setCopied] = useState(false);
   const [showInsufficientCredits, setShowInsufficientCredits] = useState(false);
   const { credits } = useCreditBalance();
 
@@ -102,9 +243,13 @@ export function SmmStrategiesPage() {
         supabase.from('businesses').select('id, name, website').order('name'),
         supabase.from('marketing_strategies').select('id, business_id, business_name, website, strategy_data, smm_strategy, tech_stack').order('created_at', { ascending: false }),
       ]);
-      setBusinesses(bizData ?? []);
-      setStrategies((stratData ?? []) as StrategyRecord[]);
-      if (bizData && bizData[0]) setSelectedBusinessId(bizData[0].id);
+      const biz = (bizData ?? []) as Business[];
+      const strats = (stratData ?? []) as StrategyRecord[];
+      setBusinesses(biz);
+      setStrategies(strats);
+      const firstWithStrategy = biz.find(b => strats.some(s => s.business_id === b.id));
+      if (firstWithStrategy) setSelectedBusinessId(firstWithStrategy.id);
+      else if (biz[0]) setSelectedBusinessId(biz[0].id);
       setIsLoading(false);
     };
     loadData();
@@ -114,8 +259,9 @@ export function SmmStrategiesPage() {
     if (!selectedStrategy) { setSmmStrategy(null); setTechStack(null); return; }
     setSmmStrategy(selectedStrategy.smm_strategy ?? null);
     setTechStack(selectedStrategy.tech_stack ?? null);
-    setExpandedPersona(null);
+    setExpandedPersona(0);
     setTechError('');
+    setError('');
   }, [selectedStrategy]);
 
   const generateSmm = async () => {
@@ -127,8 +273,6 @@ export function SmmStrategiesPage() {
     setIsGenerating(true);
     setError('');
     try {
-      // v2.3: this page only renders inside the authenticated dashboard, so a session is
-      // always expected here.
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) throw new Error('Session expirée, veuillez vous reconnecter.');
 
@@ -152,10 +296,22 @@ export function SmmStrategiesPage() {
       announceCreditsChanged({ used: 20, remaining: Number(result._meta?.creditsRemaining ?? 0) });
     } catch (caught) {
       if (isInsufficientCreditsError(caught)) setShowInsufficientCredits(true);
-      else setError('Elsa could not generate the SMM strategy. Please try again.');
+      else setError(t.error);
     } finally {
       setIsGenerating(false);
     }
+  };
+
+  const deleteSmm = async () => {
+    if (!selectedStrategy) return;
+    if (!confirm(t.delConfirm.replace('{name}', selectedStrategy.business_name))) return;
+    setIsDeleting(true);
+    const { error: delError } = await supabase.from('marketing_strategies').update({ smm_strategy: null, tech_stack: null }).eq('id', selectedStrategy.id);
+    setIsDeleting(false);
+    if (delError) { setError(delError.message); return; }
+    setSmmStrategy(null);
+    setTechStack(null);
+    setStrategies(prev => prev.map(s => s.id === selectedStrategy.id ? { ...s, smm_strategy: null, tech_stack: null } : s));
   };
 
   const scrapeTechnology = async () => {
@@ -187,6 +343,18 @@ export function SmmStrategiesPage() {
     }
   };
 
+  const markdown = smmStrategy && selectedStrategy ? toMarkdown(selectedStrategy.business_name, smmStrategy, t, lang) : '';
+  const downloadMarkdown = () => {
+    if (!markdown || !selectedStrategy) return;
+    const url = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${selectedStrategy.business_name.replace(/\s+/g, '_')}_SMM.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  const copyMarkdown = () => navigator.clipboard.writeText(markdown).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1800); });
+
   const hasStrategy = (bizId: string) => strategies.some(s => s.business_id === bizId);
 
   if (isLoading) {
@@ -194,203 +362,208 @@ export function SmmStrategiesPage() {
   }
 
   const businessesWithStrategy = businesses.filter(b => hasStrategy(b.id));
+  const checks = smmStrategy ? credibilityChecks(smmStrategy, t, lang) : [];
+  const score = checks.filter(c => c.ok).length;
 
   return (
-    <div className="p-5 sm:p-8 max-w-5xl mx-auto">
-      <button onClick={() => navigate('/dashboard')} className="flex items-center gap-2 text-gray-600 hover:text-blue-600 transition-colors font-medium mb-6">
-        <ArrowLeft size={17} /> Back
+    <div className="p-4 sm:p-8 max-w-6xl mx-auto">
+      <button onClick={() => navigate('/dashboard')} className="flex items-center gap-2 text-gray-600 hover:text-blue-600 transition-colors font-medium text-sm mb-6">
+        <ArrowLeft size={17} /> {t.back}
       </button>
 
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+      <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">SMM strategies</h1>
-          <p className="text-sm text-gray-500 mt-1">Market sizing (TAM, SAM, SOM) and buyer personas from your ICP</p>
+          <h1 className="text-2xl font-bold text-gray-900">{t.title}</h1>
+          <p className="text-sm text-gray-500 mt-1 max-w-xl">{t.subtitle}</p>
         </div>
-        <div className="flex items-center gap-2">
-          {businessesWithStrategy.length > 0 && (
-            <select
-              value={selectedBusinessId}
-              onChange={e => setSelectedBusinessId(e.target.value)}
-              className="px-3 py-2.5 border border-gray-200 rounded-xl text-sm text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              {businessesWithStrategy.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
-          )}
-          <button className="p-2.5 rounded-xl bg-white border border-gray-200 hover:bg-gray-50" title="Share"><Share2 size={17} /></button>
-          <button className="p-2.5 rounded-xl bg-white border border-gray-200 hover:bg-gray-50" title="Download"><Download size={17} /></button>
-        </div>
+        {businessesWithStrategy.length > 0 && (
+          <select
+            value={selectedBusinessId}
+            onChange={e => setSelectedBusinessId(e.target.value)}
+            className="px-3 py-2.5 border border-gray-200 rounded-xl text-sm text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 lg:min-w-[240px]"
+          >
+            {businessesWithStrategy.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        )}
       </div>
 
       {businesses.length === 0 ? (
-        <EmptyState
-          title="Add a business first"
-          message="You need a business with a marketing strategy before Elsa can generate an SMM strategy."
-          cta="Add a business"
-          onClick={() => navigate('/dashboard/businesses')}
-        />
+        <EmptyState title={t.addBizTitle} message={t.addBizMsg} cta={t.addBizCta} onClick={() => navigate('/dashboard/businesses')} />
       ) : businessesWithStrategy.length === 0 ? (
-        <EmptyState
-          title="Generate a marketing strategy first"
-          message="Elsa needs a marketing strategy and ICP to calculate your TAM, SAM, SOM and buyer personas."
-          cta="Create a strategy"
-          onClick={() => navigate('/strategy')}
-        />
+        <EmptyState title={t.noStratTitle} message={t.noStratMsg} cta={t.noStratCta} onClick={() => navigate('/strategy')} />
       ) : !selectedStrategy ? null : (
         <>
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
-            <div className="flex items-center gap-3">
+          {/* Business bar */}
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6 p-4 bg-white rounded-2xl border border-gray-200">
+            <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center flex-shrink-0">
                 <Briefcase size={18} className="text-blue-600" />
               </div>
-              <div>
-                <p className="font-semibold text-gray-900">{selectedStrategy.business_name}</p>
-                <p className="text-xs text-gray-400">{selectedStrategy.website || '—'}</p>
+              <div className="min-w-0">
+                <p className="font-semibold text-gray-900 truncate">{selectedStrategy.business_name}</p>
+                <p className="text-xs text-gray-400 truncate">{selectedStrategy.website || '—'}</p>
               </div>
             </div>
-            <button
-              onClick={generateSmm}
-              disabled={isGenerating || (credits !== null && credits < 20)}
-              className="flex items-center justify-center gap-2 px-5 py-3 bg-green-500 hover:bg-green-600 disabled:bg-green-300 text-white text-sm font-semibold rounded-xl transition-colors whitespace-nowrap"
-            >
-              {isGenerating ? <RefreshCw size={16} className="animate-spin" /> : <Sparkles size={16} />}
-              {isGenerating ? 'Elsa is thinking...' : smmStrategy ? 'Regenerate strategy' : 'Create new strategy'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {smmStrategy && !isGenerating && (
+                <>
+                  <button onClick={copyMarkdown} className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-white border border-gray-200 hover:bg-gray-50 text-sm text-gray-700">
+                    {copied ? <Check size={15} className="text-green-600" /> : <Copy size={15} />} <span className="hidden sm:inline">{copied ? t.copied : t.copy}</span>
+                  </button>
+                  <button onClick={downloadMarkdown} className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-white border border-gray-200 hover:bg-gray-50 text-sm text-gray-700">
+                    <Download size={15} /> <span className="hidden sm:inline">{t.download}</span>
+                  </button>
+                  <button onClick={deleteSmm} disabled={isDeleting} title={t.del} aria-label={t.del}
+                    className="p-2.5 rounded-xl bg-white border border-gray-200 hover:bg-red-50 disabled:opacity-50">
+                    <Trash2 size={16} className="text-red-500" />
+                  </button>
+                </>
+              )}
+              <button
+                onClick={generateSmm}
+                disabled={isGenerating || (credits !== null && credits < 20)}
+                className="flex items-center justify-center gap-2 px-4 py-2.5 bg-green-500 hover:bg-green-600 disabled:bg-green-300 text-white text-sm font-semibold rounded-xl transition-colors whitespace-nowrap"
+              >
+                {isGenerating ? <RefreshCw size={16} className="animate-spin" /> : <Sparkles size={16} />}
+                {isGenerating ? t.thinking : smmStrategy ? t.regenerate : t.generate}
+                <span className="text-xs font-normal opacity-80">· {t.cost}</span>
+              </button>
+            </div>
           </div>
 
           {error && <div className="mb-6 p-4 bg-red-50 border border-red-100 text-red-600 rounded-xl text-sm">{error}</div>}
 
           {isGenerating && (
-            <div className="bg-white rounded-2xl border border-gray-100 p-8 mb-6">
-              <div className="flex flex-col items-center justify-center text-center py-8">
-                <div className="w-10 h-10 border-2 border-blue-200 border-t-blue-600 rounded-full animate-spin mb-4" />
-                <p className="text-base font-semibold text-gray-800">Elsa is generating your SMM strategy...</p>
-                <p className="text-sm text-gray-500 mt-1">Calculating TAM, SAM, SOM and building buyer personas from your ICP.</p>
-                <p className="text-xs text-gray-400 mt-2">Please wait 1-2 minutes.</p>
-              </div>
+            <div className="bg-white rounded-2xl border border-gray-200 p-8 mb-6 text-center">
+              <div className="w-10 h-10 border-2 border-blue-200 border-t-blue-600 rounded-full animate-spin mx-auto mb-4" />
+              <p className="text-base font-semibold text-gray-800">{t.generating}</p>
+              <p className="text-sm text-gray-500 mt-1">{t.generatingDesc}</p>
+              <p className="text-xs text-gray-400 mt-2">{t.wait}</p>
             </div>
           )}
 
           {smmStrategy && !isGenerating && (
             <>
-              {/* TAM / SAM / SOM */}
-              <div className="space-y-4 mb-8">
-                <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                  <Target size={20} className="text-blue-600" /> Market sizing
-                </h2>
-                <MarketCard layer={smmStrategy.tam} label="TAM" title="Total Addressable Market" color="blue" icon={<TrendingUp size={18} />} />
-                <MarketCard layer={smmStrategy.sam} label="SAM" title="Serviceable Available Market" color="green" icon={<Target size={18} />} />
-                <MarketCard layer={smmStrategy.som} label="SOM" title="Serviceable Obtainable Market" color="amber" icon={<TrendingUp size={18} />} />
-              </div>
+              {/* Overview */}
+              <section className="grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] gap-4 mb-6">
+                <div className="bg-white rounded-2xl border border-gray-200 p-5 sm:p-6">
+                  <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2 mb-4"><Target size={19} className="text-blue-600" /> {t.overview}</h2>
+                  <MarketRings s={smmStrategy} t={t} lang={lang} />
+                </div>
+                <div className="bg-white rounded-2xl border border-gray-200 p-5 sm:p-6">
+                  <div className="flex items-start justify-between gap-3 mb-1">
+                    <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2"><ShieldCheck size={19} className="text-blue-600" /> {t.cred}</h2>
+                    <span className={`text-2xl font-bold ${score >= 5 ? 'text-green-600' : score >= 3 ? 'text-amber-600' : 'text-red-600'}`}>{score}/{checks.length}</span>
+                  </div>
+                  <p className="text-xs text-gray-500 mb-4">{t.credDesc}</p>
+                  <ul className="space-y-2">
+                    {checks.map((c, i) => (
+                      <li key={i} className="flex gap-2.5 text-sm">
+                        {c.ok ? <Check size={17} className="text-green-600 flex-shrink-0 mt-0.5" />
+                          : <AlertTriangle size={17} className={`${c.warn ? 'text-amber-500' : 'text-red-500'} flex-shrink-0 mt-0.5`} />}
+                        <span className={c.ok ? 'text-gray-700' : c.warn ? 'text-amber-800' : 'text-red-700'}>{c.label}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="mt-5 pt-4 border-t border-gray-100">
+                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">{t.method}</p>
+                    <ul className="space-y-1 text-xs text-gray-600">
+                      <li><span className="font-semibold text-blue-700">TAM</span> · {t.methodTam}</li>
+                      <li><span className="font-semibold text-green-700">SAM</span> · {t.methodSam.replace('{pct}', pct(num(smmStrategy.tam.potentialCustomers) > 0 ? num(smmStrategy.sam.potentialCustomers) / num(smmStrategy.tam.potentialCustomers) : 0, lang))}</li>
+                      <li><span className="font-semibold text-amber-700">SOM</span> · {t.methodSom}</li>
+                    </ul>
+                  </div>
+                </div>
+              </section>
 
-              {/* Buyer Personas */}
-              <div className="mb-6">
-                <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2 mb-4">
-                  <Users size={20} className="text-blue-600" /> Buyer personas
-                </h2>
-                <div className="space-y-3">
+              {/* Layers */}
+              <section className="space-y-4 mb-8">
+                <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2"><TrendingUp size={19} className="text-blue-600" /> {t.sizing}</h2>
+                <MarketCard layer={smmStrategy.tam} kind="tam" label="TAM" title="Total Addressable Market" color="blue" t={t} lang={lang} />
+                <MarketCard layer={smmStrategy.sam} kind="sam" label="SAM" title="Serviceable Available Market" color="green" t={t} lang={lang}
+                  share={num(smmStrategy.tam.potentialCustomers) > 0 ? `${pct(num(smmStrategy.sam.potentialCustomers) / num(smmStrategy.tam.potentialCustomers), lang)} ${t.ofTam}` : undefined} />
+                <MarketCard layer={smmStrategy.som} kind="som" label="SOM" title="Serviceable Obtainable Market" color="amber" t={t} lang={lang}
+                  share={num(smmStrategy.sam.potentialCustomers) > 0 ? `${pct(num(smmStrategy.som.potentialCustomers) / num(smmStrategy.sam.potentialCustomers), lang)} ${t.ofSam}` : undefined} />
+              </section>
+
+              {/* Personas */}
+              <section className="mb-6">
+                <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2 mb-4"><Users size={19} className="text-blue-600" /> {t.personas}</h2>
+                <div className="grid md:grid-cols-2 gap-3 items-start">
                   {smmStrategy.personas.map((persona, index) => {
                     const isExpanded = expandedPersona === index;
                     return (
-                      <div key={index} className="bg-white border border-gray-100 rounded-2xl overflow-hidden">
-                        <button
-                          onClick={() => setExpandedPersona(isExpanded ? null : index)}
-                          className="w-full flex items-center gap-4 px-5 py-4 text-left hover:bg-gray-50 transition-colors"
-                        >
-                          <div className="w-10 h-10 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-sm flex-shrink-0">
+                      <div key={index} className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
+                        <button onClick={() => setExpandedPersona(isExpanded ? null : index)} className="w-full flex items-center gap-4 px-5 py-4 text-left hover:bg-gray-50 transition-colors">
+                          <div className="w-11 h-11 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-white flex items-center justify-center font-bold flex-shrink-0">
                             {persona.name.charAt(0)}
                           </div>
                           <div className="flex-1 min-w-0">
                             <p className="font-semibold text-gray-900 text-sm">{persona.name}</p>
-                            <p className="text-xs text-gray-500">{persona.role} · {persona.buyingRole}</p>
+                            <p className="text-xs text-gray-500 truncate">{persona.role}</p>
+                            <span className="inline-block mt-1 text-[11px] font-medium text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full">{persona.buyingRole}</span>
                           </div>
                           <ChevronRight size={18} className={`text-gray-400 transition-transform ${isExpanded ? 'rotate-90' : ''}`} />
                         </button>
                         {isExpanded && (
-                          <div className="px-5 pb-5 space-y-4">
+                          <div className="px-5 pb-5 space-y-4 border-t border-gray-100 pt-4">
                             <p className="text-sm text-gray-700 leading-relaxed">{persona.description}</p>
                             <div className="grid sm:grid-cols-2 gap-4">
-                              <PersonaList title="Motivations" items={persona.motivations} color="text-green-600" />
-                              <PersonaList title="Pain points" items={persona.painPoints} color="text-red-500" />
-                              <PersonaList title="KPIs" items={persona.kpis} color="text-blue-600" />
-                              <PersonaList title="Responsibilities" items={persona.responsibilities} color="text-gray-600" />
+                              <PersonaList title={t.motivations} items={persona.motivations} color="text-green-600" />
+                              <PersonaList title={t.pains} items={persona.painPoints} color="text-red-500" />
+                              <PersonaList title={t.kpis} items={persona.kpis} color="text-blue-600" />
+                              <PersonaList title={t.resp} items={persona.responsibilities} color="text-gray-500" />
                             </div>
-                            <div className="flex gap-6 text-sm">
-                              <div><span className="text-gray-400">Reports to: </span><span className="text-gray-700 font-medium">{persona.reportingTo}</span></div>
-                              <div><span className="text-gray-400">Buying role: </span><span className="text-gray-700 font-medium">{persona.buyingRole}</span></div>
-                            </div>
+                            <p className="text-xs text-gray-500"><span className="text-gray-400">{t.reports} : </span><span className="text-gray-700 font-medium">{persona.reportingTo}</span></p>
                           </div>
                         )}
                       </div>
                     );
                   })}
                 </div>
-              </div>
+              </section>
 
-              <div className="mt-6 flex items-center gap-2 text-xs text-gray-400">
-                <LockKeyhole size={13} /> Your SMM strategy is private to your account and saved automatically.
+              <div className="flex items-center gap-2 text-xs text-gray-400">
+                <LockKeyhole size={13} /> {t.private}
               </div>
             </>
           )}
 
           {!smmStrategy && !isGenerating && (
-            <div className="bg-white rounded-2xl border border-gray-100 p-8 text-center">
+            <div className="bg-white rounded-2xl border border-dashed border-gray-300 p-10 text-center">
               <Megaphone size={36} className="text-gray-300 mx-auto mb-3" />
-              <p className="text-sm text-gray-500 mb-1">No SMM strategy yet for this business.</p>
-              <p className="text-xs text-gray-400">Click "Create new strategy" to let Elsa calculate your TAM, SAM, SOM and buyer personas.</p>
+              <p className="text-sm text-gray-600 mb-1">{t.empty}</p>
+              <p className="text-xs text-gray-400">{t.emptyDesc}</p>
             </div>
           )}
 
-          {/* Technology Scraper */}
-          <div className="mt-8 bg-white rounded-2xl border border-gray-100 p-6 sm:p-8">
+          {/* Technology scan */}
+          <section className="mt-8 bg-white rounded-2xl border border-gray-200 p-5 sm:p-8">
             <div className="flex items-center justify-between gap-4 mb-2">
-              <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                <Cpu size={20} className="text-blue-600" /> Technology Scraper
-              </h2>
-              <button
-                onClick={scrapeTechnology}
-                disabled={isScrapingTech}
-                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors flex items-center gap-2"
-              >
-                {isScrapingTech ? (
-                  <><RefreshCw size={14} className="animate-spin" /> Scan en cours...</>
-                ) : techStack ? (
-                  <><RefreshCw size={14} /> Relancer le scan</>
-                ) : (
-                  <><Cpu size={14} /> Lancer le scan</>
-                )}
+              <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2"><Cpu size={19} className="text-blue-600" /> {t.tech}</h2>
+              <button onClick={scrapeTechnology} disabled={isScrapingTech}
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors flex items-center gap-2">
+                {isScrapingTech ? <><RefreshCw size={14} className="animate-spin" /> {t.scanning}</> : techStack ? <><RefreshCw size={14} /> {t.rescan}</> : <><Cpu size={14} /> {t.scan}</>}
               </button>
             </div>
-            <p className="text-sm text-gray-500 mb-4">
-              Détecte les technologies utilisées sur {selectedStrategy.website} (analytics, CRM, publicité, CMS...) — utile pour qualifier rapidement où vous avez le plus de chances de pénétrer.
-            </p>
-
+            <p className="text-sm text-gray-500 mb-4">{t.techDesc.replace('{site}', selectedStrategy.website || '—')}</p>
             {techError && <p className="text-sm text-red-600 mb-4">{techError}</p>}
-
             {techStack && techStack.length > 0 ? (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="text-left text-xs font-semibold text-gray-400 uppercase tracking-wide border-b border-gray-100">
-                      <th className="py-2 pr-4">Technologie</th>
-                      <th className="py-2 pr-4">Tag</th>
-                      <th className="py-2 pr-4">Catégories</th>
-                      <th className="py-2">Lien</th>
+                      {t.th.map((h, i) => <th key={h} className={`py-2 ${i < 3 ? 'pr-4' : ''}`}>{h}</th>)}
                     </tr>
                   </thead>
                   <tbody>
-                    {techStack.map((t, i) => (
+                    {techStack.map((tech, i) => (
                       <tr key={i} className="border-b border-gray-50 last:border-0">
-                        <td className="py-2 pr-4 font-medium text-gray-900 whitespace-nowrap">{t.name}</td>
-                        <td className="py-2 pr-4">
-                          <span className="text-xs font-medium text-gray-600 bg-gray-100 px-2 py-0.5 rounded-full">{t.tag}</span>
-                        </td>
-                        <td className="py-2 pr-4 text-gray-600">{t.categories.join(', ') || '—'}</td>
+                        <td className="py-2 pr-4 font-medium text-gray-900 whitespace-nowrap">{tech.name}</td>
+                        <td className="py-2 pr-4"><span className="text-xs font-medium text-gray-600 bg-gray-100 px-2 py-0.5 rounded-full">{tech.tag}</span></td>
+                        <td className="py-2 pr-4 text-gray-600">{tech.categories.join(', ') || '—'}</td>
                         <td className="py-2">
-                          {t.link && (
-                            <a href={t.link} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline text-xs">
-                              {t.link.replace(/^https?:\/\//, '')}
-                            </a>
-                          )}
+                          {tech.link && <a href={tech.link} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline text-xs">{tech.link.replace(/^https?:\/\//, '')}</a>}
                         </td>
                       </tr>
                     ))}
@@ -398,9 +571,9 @@ export function SmmStrategiesPage() {
                 </table>
               </div>
             ) : !isScrapingTech && !techError ? (
-              <p className="text-sm text-gray-400">Aucun scan effectué pour le moment.</p>
+              <p className="text-sm text-gray-400">{t.noScan}</p>
             ) : null}
-          </div>
+          </section>
         </>
       )}
       <InsufficientCreditsModal open={showInsufficientCredits} onClose={() => setShowInsufficientCredits(false)} />
@@ -419,81 +592,132 @@ function EmptyState({ title, message, cta, onClick }: { title: string; message: 
   );
 }
 
+/** Concentric TAM ⊃ SAM ⊃ SOM rings, sized by sqrt of the market value (area-proportional, with minimums for legibility). */
+function MarketRings({ s, t, lang }: { s: SmmStrategy; t: Dict; lang: Lang }) {
+  const tam = Math.max(num(s.tam.marketValue), 1);
+  const samR = Math.min(0.82, Math.max(0.5, Math.sqrt(num(s.sam.marketValue) / tam)));
+  const somR = Math.min(samR * 0.7, Math.max(0.26, Math.sqrt(num(s.som.marketValue) / tam)));
+  const rows: [string, MarketLayer, string, string][] = [['TAM', s.tam, 'bg-blue-600', 'text-blue-700'], ['SAM', s.sam, 'bg-green-500', 'text-green-700'], ['SOM', s.som, 'bg-amber-500', 'text-amber-700']];
+  return (
+    <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center gap-6">
+      <div className="relative w-44 h-44 flex-shrink-0">
+        <div className="absolute inset-0 rounded-full bg-blue-100 border-2 border-blue-300" />
+        <div className="absolute rounded-full bg-green-100 border-2 border-green-400" style={{ width: `${samR * 100}%`, height: `${samR * 100}%`, left: `${(1 - samR) * 50}%`, bottom: '4%' }} />
+        <div className="absolute rounded-full bg-amber-200 border-2 border-amber-500 flex items-center justify-center" style={{ width: `${somR * 100}%`, height: `${somR * 100}%`, left: `${(1 - somR) * 50}%`, bottom: '8%' }}>
+          <span className="text-[10px] font-bold text-amber-800">SOM</span>
+        </div>
+        <span className="absolute top-3 left-1/2 -translate-x-1/2 text-[10px] font-bold text-blue-800">TAM</span>
+      </div>
+      <ul className="flex-1 w-full space-y-3">
+        {rows.map(([label, layer, dot, text]) => (
+          <li key={label} className="flex items-center justify-between gap-3">
+            <span className="flex items-center gap-2 text-sm font-semibold text-gray-700"><span className={`w-2.5 h-2.5 rounded-full ${dot}`} />{label}</span>
+            <span className="text-right">
+              <span className={`block text-base font-bold ${text}`}>{formatEuro(num(layer.marketValue), lang)}</span>
+              <span className="block text-[11px] text-gray-400">{formatNumber(num(layer.potentialCustomers), lang)} {t.customers.toLowerCase()}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 const COLOR_MAP = {
-  blue: { badge: 'bg-blue-600', card: 'bg-blue-50', border: 'border-blue-100', text: 'text-blue-700' },
-  green: { badge: 'bg-green-500', card: 'bg-green-50', border: 'border-green-100', text: 'text-green-700' },
-  amber: { badge: 'bg-amber-500', card: 'bg-amber-50', border: 'border-amber-100', text: 'text-amber-700' },
+  blue: { badge: 'bg-blue-600', border: 'border-blue-200', text: 'text-blue-700', soft: 'bg-blue-50' },
+  green: { badge: 'bg-green-500', border: 'border-green-200', text: 'text-green-700', soft: 'bg-green-50' },
+  amber: { badge: 'bg-amber-500', border: 'border-amber-200', text: 'text-amber-700', soft: 'bg-amber-50' },
 };
 
-function MarketCard({ layer, label, title, color, icon }: { layer: MarketLayer; label: string; title: string; color: keyof typeof COLOR_MAP; icon: React.ReactNode }) {
+function MarketCard({ layer, kind, label, title, color, share, t, lang }: {
+  layer: MarketLayer; kind: 'tam' | 'sam' | 'som'; label: string; title: string; color: keyof typeof COLOR_MAP; share?: string; t: Dict; lang: Lang;
+}) {
   const c = COLOR_MAP[color];
+  const [lo, hi] = band(layer, kind);
   return (
-    <div className={`rounded-2xl border ${c.border} ${c.card} p-5 sm:p-6`}>
-      <div className="flex items-center gap-3 mb-3">
-        <span className={`w-8 h-8 rounded-lg ${c.badge} text-white flex items-center justify-center flex-shrink-0`}>{icon}</span>
-        <div>
-          <p className={`text-xs font-bold ${c.text}`}>{label}</p>
-          <h3 className="font-bold text-gray-900 text-base">{title}</h3>
+    <div className={`rounded-2xl border ${c.border} bg-white overflow-hidden`}>
+      <div className={`flex flex-wrap items-center gap-3 px-5 sm:px-6 py-4 ${c.soft}`}>
+        <span className={`px-2.5 py-1 rounded-lg ${c.badge} text-white text-xs font-bold`}>{label}</span>
+        <div className="min-w-0">
+          <h3 className="font-bold text-gray-900">{title}</h3>
+          {share && <p className={`text-xs font-medium ${c.text}`}>{share}</p>}
         </div>
-        <span className={`ml-auto text-lg font-bold ${c.text}`}>{formatNumber(layer.marketValue)}</span>
-      </div>
-      {layer.targetSector && (
-        <p className="text-xs font-semibold text-blue-700 bg-blue-50 inline-block px-2 py-1 rounded-lg mb-2">
-          Secteur ciblé : {layer.targetSector}
-        </p>
-      )}
-      <p className="text-sm text-gray-700 leading-relaxed mb-4">{layer.description}</p>
-      {layer.basedOnEstimates && (
-        <p className="text-xs font-medium text-amber-600 bg-amber-50 inline-block px-2 py-0.5 rounded-full mb-3">
-          Basé en partie sur des estimations non vérifiées
-        </p>
-      )}
-      {layer.filters && layer.filters.length > 0 && (
-        <div className="mb-4">
-          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Filtres appliqués</p>
-          <ul className="space-y-1">
-            {layer.filters.map((f, i) => (
-              <li key={i} className="text-xs text-gray-600">
-                <span className="font-medium text-gray-800">{f.criterion}</span> — {f.justification}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {layer.cappedByCapacity && (
-        <p className="text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 px-3 py-2 rounded-lg mb-4">
-          Plafonné par votre capacité réelle ({formatNumber(layer.salesCapacityPerYear ?? 0)} clients/an) plutôt que par le volume de leads
-          ({formatNumber(layer.funnelPotentialCustomers ?? 0)} potentiels selon le funnel). {layer.salesCapacityRationale}
-        </p>
-      )}
-      <div className="grid grid-cols-3 gap-4">
-        <div>
-          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Potential customers</p>
-          <p className="text-sm text-gray-800 font-medium mt-1">{formatNumber(layer.potentialCustomers)}</p>
-        </div>
-        <div>
-          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">ACV</p>
-          <p className="text-sm text-gray-800 font-medium mt-1">{formatNumber(layer.acv)}</p>
-        </div>
-        <div>
-          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Market value</p>
-          <p className="text-sm text-gray-800 font-medium mt-1">{formatNumber(layer.marketValue)}</p>
+        <div className="ml-auto text-right">
+          <p className={`text-2xl font-bold ${c.text}`}>{formatEuro(num(layer.marketValue), lang)}</p>
+          <p className="text-[11px] text-gray-500">{t.range} : {formatEuro(lo, lang)} – {formatEuro(hi, lang)}</p>
         </div>
       </div>
-      {layer.contributions && layer.contributions.length > 0 && (
-        <div className="mt-4 pt-4 border-t border-gray-200">
-          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Détail du calcul</p>
-          <ul className="space-y-1">
-            {layer.contributions.map((c2, i) => (
-              <li key={i} className="text-xs text-gray-600 flex justify-between gap-2">
-                <span>{c2.source}{c2.anchor?.trim().toLowerCase() === 'estimate' && <span className="text-amber-600"> (estimation)</span>}</span>
-                <span className="font-medium text-gray-800">{formatNumber(c2.customers)}</span>
-              </li>
-            ))}
-          </ul>
+
+      <div className="px-5 sm:px-6 py-5">
+        <div className="flex flex-wrap gap-2 mb-3">
+          {layer.targetSector && <span className="text-xs font-semibold text-blue-700 bg-blue-50 px-2 py-1 rounded-lg">{t.sector} : {layer.targetSector}</span>}
+          {layer.basedOnEstimates
+            ? <span className="text-xs font-medium text-amber-700 bg-amber-50 px-2 py-1 rounded-lg">{t.estimates}</span>
+            : <span className="text-xs font-medium text-green-700 bg-green-50 px-2 py-1 rounded-lg">{t.sourced}</span>}
         </div>
-      )}
-      <p className="text-xs text-gray-500 mt-4 leading-relaxed">{layer.rationale}</p>
+
+        {/* Formula row */}
+        <div className="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-2 sm:gap-4 p-3 sm:p-4 rounded-xl bg-gray-50 mb-4">
+          <div><p className="text-[10px] sm:text-xs font-semibold text-gray-400 uppercase tracking-wide">{t.customers}</p><p className="text-sm sm:text-base font-bold text-gray-900">{formatNumber(num(layer.potentialCustomers), lang)}</p></div>
+          <span className="text-gray-400 font-bold">×</span>
+          <div><p className="text-[10px] sm:text-xs font-semibold text-gray-400 uppercase tracking-wide">{t.acv}</p><p className="text-sm sm:text-base font-bold text-gray-900">{formatEuro(num(layer.acv), lang)}</p></div>
+          <span className="text-gray-400 font-bold">=</span>
+          <div><p className="text-[10px] sm:text-xs font-semibold text-gray-400 uppercase tracking-wide">{t.value}</p><p className={`text-sm sm:text-base font-bold ${c.text}`}>{formatEuro(num(layer.marketValue), lang)}</p></div>
+        </div>
+
+        <p className="text-sm text-gray-700 leading-relaxed mb-4">{layer.description}</p>
+
+        {layer.filters && layer.filters.length > 0 && (
+          <div className="mb-4">
+            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">{t.filters}</p>
+            <ul className="space-y-1.5">
+              {layer.filters.map((f, i) => (
+                <li key={i} className="flex gap-2 text-sm text-gray-600"><Check size={15} className="text-green-600 mt-0.5 flex-shrink-0" /><span><span className="font-medium text-gray-800">{f.criterion}</span> — {f.justification}</span></li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {layer.contributions && layer.contributions.length > 0 && (
+          <div className="mb-4">
+            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">{t.funnel}</p>
+            <ul className="divide-y divide-gray-100 border border-gray-100 rounded-xl">
+              {layer.contributions.map((c2, i) => (
+                <li key={i} className="flex justify-between gap-3 px-3 py-2 text-sm">
+                  <span className="text-gray-700">{c2.source}{c2.anchor?.trim().toLowerCase() === 'estimate' && <span className="ml-1.5 text-xs text-amber-600">({t.estimate})</span>}</span>
+                  <span className="font-semibold text-gray-900">{formatNumber(num(c2.customers), lang)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {layer.cappedByCapacity && (
+          <p className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-lg mb-3">
+            {t.capped.replace('{cap}', formatNumber(num(layer.salesCapacityPerYear), lang)).replace('{funnel}', formatNumber(num(layer.funnelPotentialCustomers), lang))} {layer.salesCapacityRationale}
+          </p>
+        )}
+        {layer.cappedBySam && (
+          <p className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-lg mb-3">{t.cappedSam}</p>
+        )}
+
+        {layer.rationale && <p className="text-xs text-gray-500 leading-relaxed">{layer.rationale}</p>}
+
+        {layer.sources && layer.sources.length > 0 && (
+          <div className="mt-4 pt-3 border-t border-gray-100">
+            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1.5">{t.sources}</p>
+            <ul className="space-y-1">
+              {layer.sources.map((src, i) => (
+                <li key={i}>
+                  <a href={src.link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline">
+                    <ExternalLink size={11} /> {src.title || src.link}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -503,7 +727,7 @@ function PersonaList({ title, items, color }: { title: string; items: string[]; 
     <div>
       <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">{title}</p>
       <ul className="space-y-1.5">
-        {items.map((item, i) => (
+        {(items ?? []).map((item, i) => (
           <li key={i} className="flex gap-2 text-sm text-gray-700">
             <span className={`font-bold flex-shrink-0 ${color}`}>·</span>
             {item}
