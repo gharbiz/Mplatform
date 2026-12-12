@@ -468,9 +468,9 @@ export function SmmStrategiesPage() {
                   <div className="mt-5 pt-4 border-t border-gray-100">
                     <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">{t.method}</p>
                     <ul className="space-y-1 text-xs text-gray-600">
-                      <li><span className="font-semibold text-blue-700">TAM</span> · {t.methodTam}</li>
-                      <li><span className="font-semibold text-green-700">SAM</span> · {t.methodSam.replace('{pct}', pct(num(smmStrategy.tam.potentialCustomers) > 0 ? num(smmStrategy.sam.potentialCustomers) / num(smmStrategy.tam.potentialCustomers) : 0, lang))}</li>
-                      <li><span className="font-semibold text-amber-700">SOM</span> · {t.methodSom}</li>
+                      <li>{t.methodTam}</li>
+                      <li>{t.methodSam.replace('{pct}', pct(num(smmStrategy.tam.potentialCustomers) > 0 ? num(smmStrategy.sam.potentialCustomers) / num(smmStrategy.tam.potentialCustomers) : 0, lang))}</li>
+                      <li>{t.methodSom}</li>
                     </ul>
                   </div>
                 </div>
