@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft, ArrowRight, Brain, Network, Search, ShieldCheck, Sparkles, Workflow, Database,
@@ -118,39 +118,6 @@ function KnowledgeGraph({ name, groups }: { name: string; groups: GraphGroup[] }
   );
 }
 
-function CalendlyInline({ company }: { company: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const params = new URLSearchParams({
-      hide_gdpr_banner: '1',
-      utm_source: 'mplateforme',
-      utm_medium: 'app',
-      utm_campaign: 'scn-pipeline',
-      utm_content: company.slice(0, 80),
-    });
-    const url = `${CALENDLY_URL}?${params.toString()}`;
-    type CalendlyWindow = Window & { Calendly?: { initInlineWidget: (o: { url: string; parentElement: HTMLElement }) => void } };
-    const w = window as CalendlyWindow;
-    const init = () => {
-      if (!ref.current || !w.Calendly) return;
-      ref.current.innerHTML = '';
-      w.Calendly.initInlineWidget({ url, parentElement: ref.current });
-    };
-    if (w.Calendly) { init(); return; }
-    let script = document.querySelector<HTMLScriptElement>('script[data-calendly-widget]');
-    if (!script) {
-      script = document.createElement('script');
-      script.src = 'https://assets.calendly.com/assets/external/widget.js';
-      script.async = true;
-      script.dataset.calendlyWidget = '1';
-      document.body.appendChild(script);
-    }
-    script.addEventListener('load', init);
-    return () => script?.removeEventListener('load', init);
-  }, [company]);
-  return <div ref={ref} style={{ minWidth: 320, height: 700 }} className="w-full" />;
-}
-
 export function AdvancedStrategyPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -191,7 +158,6 @@ export function AdvancedStrategyPage() {
   const pb = obj(s.leadGenPlaybook);
   const jobTitle = typeof kit.prospectJobTitle === 'string' ? kit.prospectJobTitle : 'décideurs cibles';
   const magnet = typeof obj(pb.leadMagnet).title === 'string' ? (obj(pb.leadMagnet).title as string) : '';
-  const scrollToCall = () => document.getElementById('scn-call')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
   const aiSteps = [
     { icon: Search, t: 'Identifie l\'intention', d: 'Ce que l\'acheteur cherche vraiment.' },
@@ -212,10 +178,11 @@ export function AdvancedStrategyPage() {
   ];
 
   const roadmap = [
-    { when: 'J0 – J7', t: 'Diagnostic & feuille de route', items: ['Kick-off 90 min avec le CEO', 'Audit métriques et Narrative Equity', '3 à 5 KPIs de traction prioritaires', 'Roadmap 30/60/90 signée'] },
-    { when: 'J8 – J30', t: 'Fondations sémantiques', items: ['3 hubs sémantiques prioritaires', 'Architecture silo piliers + clusters', '1 lead magnet en ligne', 'Tracking GA4 / GTM / CRM'] },
-    { when: 'J31 – J60', t: 'Déploiement & capture', items: ['3 pages piliers + 6 articles + 3 pages transactionnelles', 'Campagne Search / LinkedIn de validation', 'Workflows CRM : capture → scoring → nurturing', 'Premier pipeline de MQL'] },
-    { when: 'J61 – J90', t: 'Amplification & preuves', items: ['PR, syndication et cas client publié', 'A/B tests landing pages et formulaires', 'Campagnes géociblées et partenariats régionaux', 'Rapport de traction + 3 assets prêts pour la data room'] },
+    { when: 'J0 – J10', t: 'Crawl du contenu existant', items: ['Crawl complet du site et des pages indexées', 'Inventaire des contenus, intentions couvertes et doublons', "Ce que Google et les assistants IA reprennent aujourd'hui", 'Relevé des données structurées existantes'] },
+    { when: 'J11 – J25', t: 'Audit : où agir exactement', items: ["Pages zombies, cannibalisation, erreurs d'indexation", 'Écarts face aux concurrents sur les intentions clés', 'Relations du knowledge graph non prouvées', 'Liste priorisée des actions à fort impact'] },
+    { when: 'J26 – J50', t: 'Topics', items: ['Hubs sémantiques et clusters de topics prioritaires', 'Pages piliers + articles « savoir » et « faire »', 'FAQ et comparatifs formatés pour les IA', 'Lead magnet et landing page associés'] },
+    { when: 'J51 – J75', t: 'Suroptimisation', items: ['Balisage, maillage interne et silos renforcés', 'Schema markup et entité consolidés', 'Core Web Vitals et conversion des pages clés', 'A/B tests des CTA et formulaires'] },
+    { when: 'J76 – J90', t: 'Profil miroir LinkedIn', items: ["Profils LinkedIn des fondateurs et de l'entreprise alignés en miroir du site : mêmes entités, mêmes messages", 'Publications thought leadership reliées aux hubs', 'Séquences de prospection vers les décideurs cibles', 'Rapport de traction + 3 assets data room'] },
   ];
 
   return (
@@ -240,9 +207,9 @@ export function AdvancedStrategyPage() {
           Quand vos prospects et vos investisseurs interrogent ChatGPT, Perplexity ou Gemini, ces assistants ne listent plus des pages : ils recommandent quelques acteurs. Le SCN Pipeline construit, prouve et entretient la place de {name} dans ce graphe, et transforme cette visibilité en rendez-vous mesurables.
         </p>
         <div className="relative flex flex-wrap gap-3 mt-8">
-          <button onClick={scrollToCall} className="inline-flex items-center gap-2 px-6 py-3.5 bg-white text-gray-900 font-semibold rounded-xl hover:bg-blue-50 transition-colors">
+          <a href={CALENDLY_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 px-6 py-3.5 bg-white text-gray-900 font-semibold rounded-xl hover:bg-blue-50 transition-colors">
             Réserver l'appel stratégique (30 min) <ArrowRight size={18} />
-          </button>
+          </a>
           <span className="inline-flex items-center gap-2 text-sm text-blue-100/80"><Clock size={15} /> Zoom · 30 minutes · votre graphe analysé en direct</span>
         </div>
       </section>
@@ -346,7 +313,7 @@ export function AdvancedStrategyPage() {
             </div>
             <div className="p-3 rounded-xl bg-gray-50 border border-gray-200">
               <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Phase 2 · Industrialisation · 6 mois</p>
-              <p className="text-2xl font-bold text-gray-900">7 000 €</p>
+              <p className="text-xl font-bold text-gray-900">Selon les objectifs</p>
               <p className="text-xs text-gray-600">Automatisation, production premium, investor hub, transfert.</p>
             </div>
             <p className="text-xs text-gray-500">Budget média (Search, LinkedIn) à la charge du client, défini au diagnostic. Options sur devis.</p>
@@ -357,7 +324,7 @@ export function AdvancedStrategyPage() {
       {/* Roadmap 90 j */}
       <section className="mb-10">
         <div className="flex items-center gap-2 mb-4"><CalendarRange size={22} className="text-blue-600" /><h2 className="text-xl sm:text-2xl font-bold text-gray-900">Roadmap 90 jours</h2></div>
-        <ol className="grid md:grid-cols-2 xl:grid-cols-4 gap-3">
+        <ol className="grid md:grid-cols-2 xl:grid-cols-5 gap-3">
           {roadmap.map((step, i) => (
             <li key={step.when} className="p-5 rounded-2xl bg-white border border-gray-200">
               <div className="flex items-center gap-2 mb-2">
@@ -390,13 +357,9 @@ export function AdvancedStrategyPage() {
             En 30 minutes sur Zoom, on regarde ensemble ce que les assistants IA associent aujourd'hui à {name}, les relations qui manquent et les 3 premières actions pour transformer cette place en rendez-vous commerciaux.
           </p>
         </div>
-        <div className="mt-6 rounded-2xl bg-white overflow-hidden">
-          <CalendlyInline company={name} />
-        </div>
-        <p className="mt-3 text-sm text-blue-100">
-          Le calendrier ne s'affiche pas ?{' '}
-          <a href={`${CALENDLY_URL}?utm_source=mplateforme&utm_campaign=scn-pipeline`} target="_blank" rel="noopener noreferrer" className="font-semibold text-white underline">Ouvrir la prise de rendez-vous dans un nouvel onglet</a>
-        </p>
+        <a href={CALENDLY_URL} target="_blank" rel="noopener noreferrer" className="mt-6 inline-flex items-center gap-2 px-6 py-3.5 bg-white text-gray-900 font-semibold rounded-xl hover:bg-blue-50 transition-colors">
+          Réserver l'appel stratégique (30 min) <ArrowRight size={18} />
+        </a>
       </section>
     </div>
   );
