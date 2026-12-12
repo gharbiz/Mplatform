@@ -393,6 +393,10 @@ export function AdvancedStrategyPage() {
         <div className="mt-6 rounded-2xl bg-white overflow-hidden">
           <CalendlyInline company={name} />
         </div>
+        <p className="mt-3 text-sm text-blue-100">
+          Le calendrier ne s'affiche pas ?{' '}
+          <a href={`${CALENDLY_URL}?utm_source=mplateforme&utm_campaign=scn-pipeline`} target="_blank" rel="noopener noreferrer" className="font-semibold text-white underline">Ouvrir la prise de rendez-vous dans un nouvel onglet</a>
+        </p>
       </section>
     </div>
   );
