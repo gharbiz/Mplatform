@@ -69,7 +69,7 @@ const L = {
     notFound: 'Stratégie introuvable.',
     notFoundDesc: 'Elle a peut-être été supprimée.',
     del: 'Supprimer la stratégie',
-    confirmDel: 'Supprimer définitivement cette stratégie ?',
+    confirmDel: 'Supprimer définitivement la stratégie de « {name} » ?\n\nAttention : toutes les données liées à ce client seront aussi supprimées :\n• profil client idéal (ICP)\n• analyse SMM : TAM, SAM, SOM et buyer personas\n• scan technologique\n• versions de stratégie avancée\n\nCette action est irréversible.',
     copyAll: 'Copier en texte',
     copied: 'Copié',
     copy: 'Copier',
@@ -136,7 +136,7 @@ const L = {
     notFound: 'Strategy not found.',
     notFoundDesc: 'It may have been deleted.',
     del: 'Delete strategy',
-    confirmDel: 'Permanently delete this strategy?',
+    confirmDel: 'Permanently delete the strategy for "{name}"?\n\nWarning: all data linked to this client will also be deleted:\n• ideal customer profile (ICP)\n• SMM analysis: TAM, SAM, SOM and buyer personas\n• technology scan\n• advanced strategy versions\n\nThis cannot be undone.',
     copyAll: 'Copy as text',
     copied: 'Copied',
     copy: 'Copy',
@@ -275,7 +275,7 @@ export function SavedStrategyPage() {
 
   const handleDelete = async () => {
     if (!row) return;
-    if (!confirm(l.confirmDel)) return;
+    if (!confirm(l.confirmDel.replace('{name}', row.business_name))) return;
     await supabase.from('marketing_strategies').delete().eq('id', row.id);
     navigate('/dashboard/strategies');
   };
