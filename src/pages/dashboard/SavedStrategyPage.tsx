@@ -1,8 +1,14 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Download, Share2, Trash2, Globe, Calendar } from 'lucide-react';
+import {
+  ArrowLeft, ArrowRight, Download, Copy, Check, Trash2, Globe, Calendar, Phone, Mail, Target,
+  Compass, Users, Megaphone, CalendarRange, Sparkles, Search, PenLine, ShieldCheck, AlertTriangle,
+} from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useLanguage } from '../../lib/i18n';
+import {
+  LeadGenPlaybookSection, hasLeadGenPlaybook, leadGenPlaybookToMarkdown, type LeadGenPlaybook,
+} from '../../components/strategy/LeadGenPlaybook';
 
 interface IcpDescription {
   overview: string;
@@ -13,17 +19,11 @@ interface IcpDescription {
   differentiation: string[];
 }
 
-interface IcpNeed {
-  title: string;
-  fulfillment: string;
-}
-
-interface IcpProblem {
-  title: string;
-  context: string;
-}
+interface IcpNeed { title: string; fulfillment: string; anchor?: string }
+interface IcpProblem { title: string; context: string; anchor?: string }
 
 interface Strategy {
+  siteAnalysis?: { positioning?: string; usps?: string[]; offers?: string[]; proofPoints?: string[] };
   icp: {
     description: IcpDescription;
     needs: IcpNeed[];
@@ -33,10 +33,7 @@ interface Strategy {
     painPoints: string[];
     goals: string[];
   };
-  channels: {
-    primary: string[];
-    secondary: string[];
-  };
+  channels: { primary: string[]; secondary: string[] };
   tactics: (string | { tactic: string; anchor?: string })[];
   // v2.4: kpis replaced by prospectingKit. Kept optional so strategies saved before this
   // change still render (falls back to a simple KPI list further down).
@@ -50,19 +47,9 @@ interface Strategy {
     emailIcebreakerOpening: string;
     emailIcebreakerAnchor?: string;
   };
+  leadGenPlaybook?: LeadGenPlaybook;
   timeline: string;
-}
-
-function itemText(item: string | { tactic?: string; metric?: string; anchor?: string }): string {
-  return typeof item === 'string' ? item : (item.tactic ?? item.metric ?? '');
-}
-
-function isKitEstimate(anchor?: string): boolean {
-  return anchor?.trim().toLowerCase() === 'estimate';
-}
-
-function isEstimate(item: string | { anchor?: string }): boolean {
-  return typeof item !== 'string' && item.anchor?.trim().toLowerCase() === 'estimate';
+  _meta?: { siteDataConfidence?: string; dataSourcesUsed?: string[]; estimatedClaims?: string[] };
 }
 
 interface SavedStrategyRow {
@@ -74,13 +61,192 @@ interface SavedStrategyRow {
   business_id: string | null;
 }
 
+const L = {
+  fr: {
+    back: 'Retour aux stratégies',
+    title: 'Stratégie marketing',
+    subtitle: 'Profil client idéal, plan d\'acquisition et kit de prospection générés par l\'IA',
+    notFound: 'Stratégie introuvable.',
+    notFoundDesc: 'Elle a peut-être été supprimée.',
+    del: 'Supprimer la stratégie',
+    confirmDel: 'Supprimer définitivement cette stratégie ?',
+    copyAll: 'Copier en texte',
+    copied: 'Copié',
+    copy: 'Copier',
+    download: 'Markdown',
+    nav: { action: 'Passer à l\'action', positioning: 'Positionnement', icp: 'Cible', needs: 'Besoins & problèmes', channels: 'Canaux & tactiques', timeline: 'Calendrier' },
+    target: 'Interlocuteur cible',
+    primaryChannel: 'Canal n°1',
+    tacticsCount: 'Tactiques',
+    sources: 'Sources',
+    confidence: { high: 'Données fiables', medium: 'Données partielles', low: 'Données limitées' } as Record<string, string>,
+    kit: 'Kit de prospection',
+    kitDesc: 'Prêt à utiliser pour un premier appel ou un premier e-mail à froid.',
+    firstContact: 'Interlocuteur à cibler en premier',
+    call: 'Script d\'appel — proposition de valeur',
+    callHint: '≈ 20-30 secondes à l\'oral',
+    email: 'E-mail d\'accroche',
+    subject: 'Objet',
+    estimate: 'estimation',
+    positioning: 'Positionnement & offre',
+    usps: 'Avantages distinctifs',
+    offers: 'Offres identifiées',
+    proof: 'Preuves disponibles',
+    overview: 'Activité',
+    offer: 'Ce que l\'entreprise propose',
+    how: 'Comment ça marche',
+    capabilities: 'Capacités clés',
+    benefits: 'Bénéfices clients',
+    differentiation: 'Pourquoi nous plutôt qu\'un concurrent',
+    icp: 'Profil client idéal',
+    demographics: 'Firmographie / démographie',
+    psychographics: 'Comportement d\'achat',
+    pains: 'Points de douleur',
+    goals: 'Objectifs',
+    needs: 'Besoins satisfaits',
+    problems: 'Problèmes résolus',
+    fulfil: 'Notre réponse',
+    context: 'Contexte',
+    basedOn: 'Basé sur',
+    channels: 'Canaux d\'acquisition',
+    primary: 'Prioritaires',
+    secondary: 'Secondaires',
+    tactics: 'Tactiques de génération de leads',
+    timeline: 'Calendrier de déploiement',
+    kpis: 'Indicateurs clés',
+    next: 'Étapes suivantes',
+    nextDesc: 'Transformez cette stratégie en pipeline.',
+    nextLeads: 'Trouver des leads ICP',
+    nextLeadsDesc: 'Profils clients et recherche de prospects',
+    nextContent: 'Créer du contenu',
+    nextContentDesc: 'Posts LinkedIn alignés sur la cible',
+    nextSmm: 'Stratégie social media',
+    nextSmmDesc: 'TAM/SAM/SOM et plan éditorial',
+    nextAdv: 'Stratégie avancée',
+    nextAdvDesc: 'Diagnostic, campagnes, budget, roadmap 90 j',
+    estimatesWarn: '{n} élément(s) marqué(s) « estimation » : hypothèses de travail à valider avant de les présenter comme des faits.',
+    md: {
+      title: 'Stratégie marketing', website: 'Site', created: 'Créée le',
+    },
+  },
+  en: {
+    back: 'Back to strategies',
+    title: 'Marketing strategy',
+    subtitle: 'AI-generated ideal customer profile, acquisition plan and prospecting kit',
+    notFound: 'Strategy not found.',
+    notFoundDesc: 'It may have been deleted.',
+    del: 'Delete strategy',
+    confirmDel: 'Permanently delete this strategy?',
+    copyAll: 'Copy as text',
+    copied: 'Copied',
+    copy: 'Copy',
+    download: 'Markdown',
+    nav: { action: 'Take action', positioning: 'Positioning', icp: 'Target', needs: 'Needs & problems', channels: 'Channels & tactics', timeline: 'Timeline' },
+    target: 'Target contact',
+    primaryChannel: 'Top channel',
+    tacticsCount: 'Tactics',
+    sources: 'Sources',
+    confidence: { high: 'Reliable data', medium: 'Partial data', low: 'Limited data' } as Record<string, string>,
+    kit: 'Prospecting kit',
+    kitDesc: 'Ready for a first cold call or cold email.',
+    firstContact: 'First person to contact',
+    call: 'Call script — value proposition',
+    callHint: '≈ 20-30 seconds spoken',
+    email: 'Icebreaker email',
+    subject: 'Subject',
+    estimate: 'estimate',
+    positioning: 'Positioning & offer',
+    usps: 'Unique advantages',
+    offers: 'Identified offers',
+    proof: 'Available proof points',
+    overview: 'Business',
+    offer: 'What the business offers',
+    how: 'How it works',
+    capabilities: 'Key capabilities',
+    benefits: 'Customer benefits',
+    differentiation: 'Why us over a competitor',
+    icp: 'Ideal customer profile',
+    demographics: 'Firmographics / demographics',
+    psychographics: 'Buying behaviour',
+    pains: 'Pain points',
+    goals: 'Goals',
+    needs: 'Needs fulfilled',
+    problems: 'Problems solved',
+    fulfil: 'Our answer',
+    context: 'Context',
+    basedOn: 'Based on',
+    channels: 'Acquisition channels',
+    primary: 'Primary',
+    secondary: 'Secondary',
+    tactics: 'Lead generation tactics',
+    timeline: 'Rollout timeline',
+    kpis: 'Key performance indicators',
+    next: 'Next steps',
+    nextDesc: 'Turn this strategy into pipeline.',
+    nextLeads: 'Find ICP leads',
+    nextLeadsDesc: 'Customer profiles and prospect search',
+    nextContent: 'Create content',
+    nextContentDesc: 'LinkedIn posts aligned with the target',
+    nextSmm: 'Social media strategy',
+    nextSmmDesc: 'TAM/SAM/SOM and editorial plan',
+    nextAdv: 'Advanced strategy',
+    nextAdvDesc: 'Diagnosis, campaigns, budget, 90-day roadmap',
+    estimatesWarn: '{n} item(s) flagged "estimate": working assumptions to validate before presenting them as facts.',
+    md: {
+      title: 'Marketing strategy', website: 'Website', created: 'Created',
+    },
+  },
+};
+
+function itemText(item: string | { tactic?: string; metric?: string; anchor?: string }): string {
+  return typeof item === 'string' ? item : (item.tactic ?? item.metric ?? '');
+}
+function isKitEstimate(anchor?: string): boolean {
+  return anchor?.trim().toLowerCase() === 'estimate';
+}
+function isEstimate(item: string | { anchor?: string }): boolean {
+  return typeof item !== 'string' && item.anchor?.trim().toLowerCase() === 'estimate';
+}
+const arr = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0) : []);
+
+/** "Platform (precise use + segment)" → { name, detail } for compact rendering. */
+function splitChannel(ch: string): { name: string; detail: string } {
+  const m = ch.match(/^([^()]+?)\s*\((.+)\)\s*$/);
+  return m ? { name: m[1].trim(), detail: m[2].trim() } : { name: ch, detail: '' };
+}
+
+/** Splits "Q1 2027 (Months 1-3): ... Q2 2027 ..." into phases. Falls back to one block. */
+function splitTimeline(text: string): { label: string; body: string }[] {
+  const parts = text.split(/(?=\b(?:Q|T)[1-4]\s+\d{4}\b)/).map(s => s.trim()).filter(Boolean);
+  if (parts.length < 2) return [{ label: '', body: text }];
+  return parts.map(p => {
+    const m = p.match(/^((?:Q|T)[1-4]\s+\d{4}(?:\s*\([^)]*\))?)\s*[:\-–—]?\s*(.*)$/s);
+    return m ? { label: m[1], body: m[2].replace(/[.\s]+$/, '') + '.' } : { label: '', body: p };
+  });
+}
+
+function Estimate({ label }: { label: string }) {
+  return <span className="ml-2 text-xs font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full align-middle whitespace-nowrap">{label}</span>;
+}
+
+function SectionTitle({ icon: Icon, tone, children }: { icon: typeof Target; tone: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-center gap-3 mb-5">
+      <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${tone}`}><Icon size={19} /></div>
+      <h2 className="text-xl sm:text-2xl font-bold text-gray-900">{children}</h2>
+    </div>
+  );
+}
+
 export function SavedStrategyPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const l = L[lang === 'en' ? 'en' : 'fr'];
+  const locale = lang === 'en' ? 'en-GB' : 'fr-FR';
   const [row, setRow] = useState<SavedStrategyRow | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [notFound, setNotFound] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   const copyToClipboard = (field: string, text: string) => {
@@ -98,104 +264,85 @@ export function SavedStrategyPage() {
       .eq('id', id)
       .maybeSingle()
       .then(({ data, error: err }) => {
-        if (err || !data) {
-          setError('Strategy not found.');
-          setIsLoading(false);
-          return;
-        }
-        setRow(data as SavedStrategyRow);
+        if (err || !data) setNotFound(true);
+        else setRow(data as SavedStrategyRow);
         setIsLoading(false);
       });
   }, [id]);
 
   const formatDate = (iso: string) =>
-    new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    new Date(iso).toLocaleDateString(locale, { day: '2-digit', month: 'short', year: 'numeric' });
 
   const handleDelete = async () => {
     if (!row) return;
-    if (!confirm('Delete this strategy?')) return;
+    if (!confirm(l.confirmDel)) return;
     await supabase.from('marketing_strategies').delete().eq('id', row.id);
-    navigate('/dashboard/businesses');
+    navigate('/dashboard/strategies');
   };
+
+  const markdown = useMemo(() => {
+    if (!row) return '';
+    const s = row.strategy_data;
+    const lines: string[] = [`# ${l.md.title} — ${row.business_name}`, ''];
+    if (row.website) lines.push(`- **${l.md.website} :** ${row.website}`);
+    lines.push(`- **${l.md.created} :** ${formatDate(row.created_at)}`, '');
+
+    if (s.prospectingKit) {
+      const kit = s.prospectingKit;
+      lines.push(`## ${l.kit}`);
+      lines.push(`### ${l.firstContact}`, kit.prospectJobTitle, '', kit.prospectJobTitleRationale, '');
+      lines.push(`### ${l.call}`, kit.callValueProposition + (isKitEstimate(kit.callValuePropositionAnchor) ? ` _(${l.estimate})_` : ''), '');
+      lines.push(`### ${l.email}`, `**${l.subject} :** ${kit.emailIcebreakerSubject}`, '', kit.emailIcebreakerOpening + (isKitEstimate(kit.emailIcebreakerAnchor) ? ` _(${l.estimate})_` : ''), '');
+    }
+    if (hasLeadGenPlaybook(s.leadGenPlaybook)) lines.push(...leadGenPlaybookToMarkdown(s.leadGenPlaybook, lang === 'en' ? 'en' : 'fr'));
+
+    if (s.siteAnalysis?.positioning) lines.push(`## ${l.positioning}`, s.siteAnalysis.positioning, '');
+    if (arr(s.siteAnalysis?.usps).length) lines.push(`### ${l.usps}`, ...arr(s.siteAnalysis?.usps).map(x => `- ${x}`), '');
+    if (arr(s.siteAnalysis?.proofPoints).length) lines.push(`### ${l.proof}`, ...arr(s.siteAnalysis?.proofPoints).map(x => `- ${x}`), '');
+
+    const desc = s.icp?.description;
+    if (desc) {
+      if (desc.overview) lines.push(`### ${l.overview}`, desc.overview, '');
+      if (desc.offer) lines.push(`### ${l.offer}`, desc.offer, '');
+      if (desc.howItWorks) lines.push(`### ${l.how}`, desc.howItWorks, '');
+      if (arr(desc.capabilities).length) lines.push(`### ${l.capabilities}`, ...arr(desc.capabilities).map(c => `- ${c}`), '');
+      if (arr(desc.benefits).length) lines.push(`### ${l.benefits}`, ...arr(desc.benefits).map(c => `- ${c}`), '');
+      if (arr(desc.differentiation).length) lines.push(`### ${l.differentiation}`, ...arr(desc.differentiation).map(c => `- ${c}`), '');
+    }
+
+    lines.push(`## ${l.icp}`, `### ${l.demographics}`, s.icp?.demographics ?? '—', '', `### ${l.psychographics}`, s.icp?.psychographics ?? '—', '');
+    if (arr(s.icp?.painPoints).length) lines.push(`### ${l.pains}`, ...arr(s.icp.painPoints).map(p => `- ${p}`), '');
+    if (arr(s.icp?.goals).length) lines.push(`### ${l.goals}`, ...arr(s.icp.goals).map(p => `- ${p}`), '');
+
+    if (s.icp?.needs?.length) {
+      lines.push(`## ${l.needs}`);
+      s.icp.needs.forEach((n, i) => lines.push(`${i + 1}. **${n.title}** — ${n.fulfillment}`));
+      lines.push('');
+    }
+    if (s.icp?.problems?.length) {
+      lines.push(`## ${l.problems}`);
+      s.icp.problems.forEach((p, i) => lines.push(`${i + 1}. **${p.title}** — ${p.context}`));
+      lines.push('');
+    }
+
+    lines.push(`## ${l.channels}`, `### ${l.primary}`, ...arr(s.channels?.primary).map(c => `- ${c}`), '', `### ${l.secondary}`, ...arr(s.channels?.secondary).map(c => `- ${c}`), '');
+    if (s.tactics?.length) {
+      lines.push(`## ${l.tactics}`);
+      s.tactics.forEach((tac, i) => lines.push(`${i + 1}. ${itemText(tac)}${isEstimate(tac) ? ` _(${l.estimate})_` : ''}`));
+      lines.push('');
+    }
+    if (!s.prospectingKit && s.kpis?.length) {
+      lines.push(`## ${l.kpis}`, ...s.kpis.map(k => `- ${itemText(k)}${isEstimate(k) ? ` _(${l.estimate})_` : ''}`), '');
+    }
+    if (s.timeline) lines.push(`## ${l.timeline}`, s.timeline, '');
+    return lines.join('\n');
+    // formatDate depends only on locale
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [row, l, lang]);
 
   const downloadMarkdown = () => {
     if (!row) return;
-    const strategy = row.strategy_data;
-    const lines: string[] = [];
-
-    lines.push(`# Marketing Strategy — ${row.business_name}`);
-    lines.push('');
-    if (row.website) lines.push(`- **Website:** ${row.website}`);
-    lines.push(`- **Created:** ${formatDate(row.created_at)}`);
-    lines.push('');
-
-    if (strategy.icp?.description) {
-      const desc = strategy.icp.description;
-      lines.push('## Description');
-      if (desc.overview) { lines.push('### Description of my business'); lines.push(desc.overview, ''); }
-      if (desc.offer) { lines.push('### What exactly does my business offer?'); lines.push(desc.offer, ''); }
-      if (desc.howItWorks) { lines.push('### How it works?'); lines.push(desc.howItWorks, ''); }
-      if (desc.capabilities?.length) { lines.push('### Key capabilities', ...desc.capabilities.map(c => `- ${c}`), ''); }
-      if (desc.benefits?.length) { lines.push('### Key benefits', ...desc.benefits.map(b => `- ${b}`), ''); }
-      if (desc.differentiation?.length) { lines.push('### How we stand out', ...desc.differentiation.map(d => `- ${d}`), ''); }
-    }
-
-    if (strategy.icp?.needs?.length) {
-      lines.push('## Needs your product potentially satisfies');
-      strategy.icp.needs.forEach((need, idx) => {
-        lines.push(`### ${idx + 1}. ${need.title}`);
-        lines.push(`**How we fulfil this need:** ${need.fulfillment}`, '');
-      });
-    }
-
-    if (strategy.icp?.problems?.length) {
-      lines.push('## Problems your product potentially solves');
-      strategy.icp.problems.forEach((problem, idx) => {
-        lines.push(`### ${idx + 1}. ${problem.title}`);
-        lines.push(`**Context:** ${problem.context}`, '');
-      });
-    }
-
-    lines.push('## Ideal Customer Profile');
-    lines.push('### Demographics', strategy.icp?.demographics ?? '—', '');
-    lines.push('### Psychographics', strategy.icp?.psychographics ?? '—', '');
-    if (strategy.icp?.painPoints?.length) {
-      lines.push('### Pain Points', ...strategy.icp.painPoints.map(p => `- ${p}`), '');
-    }
-    if (strategy.icp?.goals?.length) {
-      lines.push('### Goals & Objectives', ...strategy.icp.goals.map(g => `- ${g}`), '');
-    }
-
-    lines.push('## Marketing Channels');
-    lines.push('### Primary Channels', ...(strategy.channels?.primary ?? []).map(c => `- ${c}`), '');
-    lines.push('### Secondary Channels', ...(strategy.channels?.secondary ?? []).map(c => `- ${c}`), '');
-
-    if (strategy.tactics?.length) {
-      lines.push('## Marketing Tactics');
-      strategy.tactics.forEach((tactic, idx) => {
-        lines.push(`${idx + 1}. ${itemText(tactic)}${isEstimate(tactic) ? ' _(estimate)_' : ''}`);
-      });
-      lines.push('');
-    }
-
-    if (strategy.prospectingKit) {
-      const kit = strategy.prospectingKit;
-      lines.push('## Kit de prospection');
-      lines.push('### Interlocuteur à cibler', kit.prospectJobTitle, '', kit.prospectJobTitleRationale, '');
-      lines.push('### Script téléphonique — proposition de valeur', kit.callValueProposition + (isKitEstimate(kit.callValuePropositionAnchor) ? ' _(estimate)_' : ''), '');
-      lines.push('### E-mail ice breaker');
-      lines.push(`**Objet :** ${kit.emailIcebreakerSubject}`, '', kit.emailIcebreakerOpening + (isKitEstimate(kit.emailIcebreakerAnchor) ? ' _(estimate)_' : ''), '');
-    } else if (strategy.kpis && strategy.kpis.length > 0) {
-      lines.push('## Key Performance Indicators');
-      strategy.kpis.forEach(kpi => lines.push(`- ${itemText(kpi)}${isEstimate(kpi) ? ' _(estimate)_' : ''}`));
-      lines.push('');
-    }
-
-    if (strategy.timeline) {
-      lines.push('## Timeline', strategy.timeline, '');
-    }
-
-    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+    const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -207,367 +354,382 @@ export function SavedStrategyPage() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center min-h-[500px]">
-        <div className="w-12 h-12 border-3 border-blue-200 border-t-blue-600 rounded-full animate-spin" />
+        <div className="w-10 h-10 border-2 border-blue-200 border-t-blue-600 rounded-full animate-spin" />
       </div>
     );
   }
 
-  if (error || !row) {
+  if (notFound || !row) {
     return (
       <div className="p-8">
-        <button onClick={() => navigate('/dashboard/businesses')} className="flex items-center gap-2 text-gray-600 hover:text-blue-600 transition-colors font-medium mb-8">
-          <ArrowLeft size={20} /> Back to strategies
+        <button onClick={() => navigate('/dashboard/strategies')} className="flex items-center gap-2 text-gray-600 hover:text-blue-600 transition-colors font-medium mb-8">
+          <ArrowLeft size={20} /> {l.back}
         </button>
         <div className="flex flex-col items-center justify-center py-32 text-center">
-          <p className="text-2xl font-bold text-gray-800 mb-2">{error ?? 'Strategy not found.'}</p>
-          <p className="text-gray-400">The strategy may have been deleted.</p>
+          <p className="text-2xl font-bold text-gray-800 mb-2">{l.notFound}</p>
+          <p className="text-gray-400">{l.notFoundDesc}</p>
         </div>
       </div>
     );
   }
 
-  const strategy = row.strategy_data;
+  const s = row.strategy_data;
+  const kit = s.prospectingKit;
+  const playbook = hasLeadGenPlaybook(s.leadGenPlaybook) ? s.leadGenPlaybook : null;
+  const primary = arr(s.channels?.primary);
+  const secondary = arr(s.channels?.secondary);
+  const timeline = s.timeline ? splitTimeline(s.timeline) : [];
+  const estimatesCount = s._meta?.estimatedClaims?.length ?? 0;
+  const confidence = s._meta?.siteDataConfidence;
+  const hasPositioning = !!(s.siteAnalysis?.positioning || s.icp?.description);
+
+  const navLinks = [
+    { id: 'action', label: l.nav.action, show: !!kit || !!playbook },
+    { id: 'positioning', label: l.nav.positioning, show: hasPositioning },
+    { id: 'icp', label: l.nav.icp, show: !!s.icp },
+    { id: 'needs', label: l.nav.needs, show: !!(s.icp?.needs?.length || s.icp?.problems?.length) },
+    { id: 'channels', label: l.nav.channels, show: primary.length > 0 || (s.tactics?.length ?? 0) > 0 },
+    { id: 'timeline', label: l.nav.timeline, show: timeline.length > 0 },
+  ].filter(n => n.show);
+
+  const nextSteps = [
+    { icon: Search, title: l.nextLeads, desc: l.nextLeadsDesc, to: '/dashboard/icp' },
+    { icon: PenLine, title: l.nextContent, desc: l.nextContentDesc, to: '/dashboard/content' },
+    { icon: Megaphone, title: l.nextSmm, desc: l.nextSmmDesc, to: '/dashboard/smm' },
+    { icon: Sparkles, title: l.nextAdv, desc: l.nextAdvDesc, to: `/dashboard/strategies/${row.id}/advanced` },
+  ];
 
   return (
-    <div className="p-6 sm:p-8 max-w-screen-xl mx-auto">
+    <div className="p-4 sm:p-8 max-w-screen-xl mx-auto">
       {/* Back + actions */}
-      <div className="flex items-center justify-between mb-6">
-        <button onClick={() => navigate('/dashboard/businesses')} className="flex items-center gap-2 text-gray-600 hover:text-blue-600 transition-colors font-medium">
-          <ArrowLeft size={20} /> Back to strategies
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <button onClick={() => navigate('/dashboard/strategies')} className="flex items-center gap-2 text-gray-600 hover:text-blue-600 transition-colors font-medium text-sm">
+          <ArrowLeft size={18} /> {l.back}
         </button>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button onClick={() => navigate(`/dashboard/strategies/${id}/advanced`)} className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl transition-colors">
             {t('adv.open')} <ArrowRight size={16} />
           </button>
-          <button onClick={handleDelete} className="p-2.5 bg-white border border-gray-200 hover:bg-red-50 rounded-xl transition-colors" title="Delete strategy">
-            <Trash2 size={18} className="text-red-500" />
+          <button onClick={() => copyToClipboard('all', markdown)} className="flex items-center gap-2 px-3.5 py-2.5 bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 text-sm font-medium rounded-xl transition-colors">
+            {copiedField === 'all' ? <Check size={16} className="text-green-600" /> : <Copy size={16} />}
+            <span className="hidden sm:inline">{copiedField === 'all' ? l.copied : l.copyAll}</span>
           </button>
-          <button className="p-2.5 bg-white border border-gray-200 hover:bg-gray-50 rounded-xl transition-colors" title="Share strategy">
-            <Share2 size={18} className="text-gray-600" />
+          <button onClick={downloadMarkdown} className="flex items-center gap-2 px-3.5 py-2.5 bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 text-sm font-medium rounded-xl transition-colors">
+            <Download size={16} /> <span className="hidden sm:inline">{l.download}</span>
           </button>
-          <button
-            onClick={downloadMarkdown}
-            className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl transition-colors font-medium text-sm"
-          >
-            <Download size={18} />
-            <span className="hidden sm:inline">Download Markdown</span>
+          <button onClick={handleDelete} className="p-2.5 bg-white border border-gray-200 hover:bg-red-50 rounded-xl transition-colors" title={l.del} aria-label={l.del}>
+            <Trash2 size={17} className="text-red-500" />
           </button>
         </div>
       </div>
 
-      {/* Title */}
-      <div className="bg-white rounded-2xl shadow-sm p-6 sm:p-8 mb-6">
-        <h1 className="text-3xl font-bold text-gray-900">Marketing Strategy for {row.business_name}</h1>
-        <p className="text-gray-600 mt-2">AI-Generated Ideal Customer Profile &amp; Go-to-Market Plan</p>
-        <div className="flex items-center gap-4 mt-3">
-          {row.website && (
-            <span className="flex items-center gap-1 text-sm text-gray-500">
-              <Globe size={14} /> {row.website}
+      {/* Header */}
+      <div className="bg-white rounded-2xl border border-gray-200 p-6 sm:p-8 mb-4">
+        <p className="text-xs font-semibold text-blue-600 uppercase tracking-wider mb-1">{l.title}</p>
+        <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">{row.business_name}</h1>
+        <p className="text-gray-500 mt-1 text-sm">{l.subtitle}</p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-3 text-sm text-gray-500">
+          {row.website && <span className="flex items-center gap-1"><Globe size={14} /> {row.website}</span>}
+          <span className="flex items-center gap-1"><Calendar size={14} /> {formatDate(row.created_at)}</span>
+          {confidence && (
+            <span className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${confidence === 'high' ? 'bg-green-50 text-green-700' : confidence === 'medium' ? 'bg-amber-50 text-amber-700' : 'bg-red-50 text-red-700'}`}>
+              <ShieldCheck size={13} /> {l.confidence[confidence] ?? confidence}
+              {s._meta?.dataSourcesUsed?.length ? ` · ${l.sources}: ${s._meta.dataSourcesUsed.join(', ')}` : ''}
             </span>
           )}
-          <span className="flex items-center gap-1 text-sm text-gray-500">
-            <Calendar size={14} /> {formatDate(row.created_at)}
-          </span>
+        </div>
+
+        {/* Quick stats */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-6">
+          <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-100">
+            <p className="text-xs font-semibold text-blue-700 uppercase tracking-wide">{l.target}</p>
+            <p className="text-base font-bold text-gray-900 mt-1 truncate">{kit?.prospectJobTitle || '—'}</p>
+          </div>
+          <div className="p-4 rounded-xl bg-gray-50 border border-gray-200">
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{l.primaryChannel}</p>
+            <p className="text-base font-bold text-gray-900 mt-1 truncate">{primary[0] ? splitChannel(primary[0]).name : '—'}</p>
+          </div>
+          <div className="p-4 rounded-xl bg-gray-50 border border-gray-200">
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{l.tacticsCount}</p>
+            <p className="text-base font-bold text-gray-900 mt-1">{s.tactics?.length ?? 0}</p>
+          </div>
         </div>
       </div>
 
-      {/* Description */}
-      {strategy.icp?.description && (
-        <div className="bg-white rounded-2xl shadow-sm p-6 sm:p-8 mb-6">
-          <div className="flex items-center gap-3 mb-6">
-            <div className="w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center flex-shrink-0">
-              <span className="text-blue-600 font-bold text-xs">DESC</span>
-            </div>
-            <h2 className="text-2xl font-bold text-gray-900">Description</h2>
-          </div>
-          <div className="space-y-6">
-            {strategy.icp.description.overview && (
-              <div>
-                <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-1">Description of my business</h3>
-                <p className="text-gray-700 leading-relaxed">{strategy.icp.description.overview}</p>
-              </div>
-            )}
-            {strategy.icp.description.offer && (
-              <div>
-                <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-1">What exactly does my business offer?</h3>
-                <p className="text-gray-700 leading-relaxed">{strategy.icp.description.offer}</p>
-              </div>
-            )}
-            {strategy.icp.description.howItWorks && (
-              <div>
-                <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-1">How it works?</h3>
-                <p className="text-gray-700 leading-relaxed">{strategy.icp.description.howItWorks}</p>
-              </div>
-            )}
-            <div className="grid md:grid-cols-3 gap-6 pt-2">
-              {strategy.icp.description.capabilities?.length > 0 && (
-                <div>
-                  <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">Key capabilities</h3>
-                  <ul className="space-y-2">
-                    {strategy.icp.description.capabilities.map((item, i) => (
-                      <li key={i} className="flex gap-2 text-sm text-gray-700">
-                        <span className="text-blue-500 font-bold mt-0.5 flex-shrink-0">•</span>
-                        {item}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {strategy.icp.description.benefits?.length > 0 && (
-                <div>
-                  <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">Key benefits</h3>
-                  <ul className="space-y-2">
-                    {strategy.icp.description.benefits.map((item, i) => (
-                      <li key={i} className="flex gap-2 text-sm text-gray-700">
-                        <span className="text-green-500 font-bold mt-0.5 flex-shrink-0">+</span>
-                        {item}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {strategy.icp.description.differentiation?.length > 0 && (
-                <div>
-                  <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">How we stand out</h3>
-                  <ul className="space-y-2">
-                    {strategy.icp.description.differentiation.map((item, i) => (
-                      <li key={i} className="flex gap-2 text-sm text-gray-700">
-                        <span className="text-blue-500 font-bold mt-0.5 flex-shrink-0">★</span>
-                        {item}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Needs */}
-      {strategy.icp?.needs?.length > 0 && (
-        <div className="bg-white rounded-2xl shadow-sm p-6 sm:p-8 mb-6">
-          <div className="flex items-center gap-3 mb-6">
-            <div className="w-10 h-10 rounded-xl bg-green-100 flex items-center justify-center flex-shrink-0">
-              <span className="text-green-600 font-bold text-xs">NEED</span>
-            </div>
-            <h2 className="text-2xl font-bold text-gray-900">Needs your product potentially satisfies</h2>
-          </div>
-          <div className="grid md:grid-cols-2 gap-4">
-            {strategy.icp.needs.map((need, idx) => (
-              <div key={idx} className="p-4 bg-green-50 rounded-xl border border-green-100">
-                <div className="flex items-start gap-3 mb-2">
-                  <span className="w-6 h-6 rounded-full bg-green-500 text-white text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">
-                    {idx + 1}
-                  </span>
-                  <h3 className="font-semibold text-gray-900 text-sm">{need.title}</h3>
-                </div>
-                <p className="text-gray-600 text-sm leading-relaxed pl-9">
-                  <span className="font-medium text-gray-700">How we fulfil this need: </span>
-                  {need.fulfillment}
-                </p>
-              </div>
+      {/* Sticky section nav */}
+      {navLinks.length > 1 && (
+        <nav className="sticky top-14 md:top-0 z-20 -mx-4 sm:mx-0 mb-6 px-4 sm:px-0 py-2 bg-gray-50/90 backdrop-blur">
+          <div className="flex gap-1.5 overflow-x-auto">
+            {navLinks.map(n => (
+              <a key={n.id} href={`#${n.id}`} onClick={e => { e.preventDefault(); document.getElementById(n.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
+                className="px-3.5 py-1.5 text-sm font-medium text-gray-600 bg-white border border-gray-200 rounded-full hover:border-blue-300 hover:text-blue-700 whitespace-nowrap transition-colors">
+                {n.label}
+              </a>
             ))}
           </div>
+        </nav>
+      )}
+
+      {estimatesCount > 0 && (
+        <div className="flex items-start gap-2 mb-6 p-3.5 bg-amber-50 border border-amber-100 rounded-xl text-sm text-amber-900">
+          <AlertTriangle size={16} className="mt-0.5 flex-shrink-0" />
+          <span>{l.estimatesWarn.replace('{n}', String(estimatesCount))}</span>
         </div>
       )}
 
-      {/* Problems */}
-      {strategy.icp?.problems?.length > 0 && (
-        <div className="bg-white rounded-2xl shadow-sm p-6 sm:p-8 mb-6">
-          <div className="flex items-center gap-3 mb-6">
-            <div className="w-10 h-10 rounded-xl bg-orange-100 flex items-center justify-center flex-shrink-0">
-              <span className="text-orange-600 font-bold text-xs">PROB</span>
-            </div>
-            <h2 className="text-2xl font-bold text-gray-900">Problems your product potentially solves</h2>
-          </div>
-          <div className="grid md:grid-cols-2 gap-4">
-            {strategy.icp.problems.map((problem, idx) => (
-              <div key={idx} className="p-4 bg-orange-50 rounded-xl border border-orange-100">
-                <div className="flex items-start gap-3 mb-2">
-                  <span className="w-6 h-6 rounded-full bg-orange-500 text-white text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">
-                    {idx + 1}
-                  </span>
-                  <h3 className="font-semibold text-gray-900 text-sm">{problem.title}</h3>
+      <div className="space-y-6">
+        {/* ── 1. Take action ── */}
+        {(kit || playbook) && (
+          <div id="action" className="space-y-6 scroll-mt-24">
+            {kit && (
+              <section className="bg-white rounded-2xl border-2 border-blue-100 p-6 sm:p-8">
+                <SectionTitle icon={Phone} tone="bg-blue-100 text-blue-700">{l.kit}</SectionTitle>
+                <p className="text-sm text-gray-500 -mt-3 mb-6">{l.kitDesc}</p>
+                <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-5">
+                  <div className="p-5 rounded-xl bg-gray-50 border border-gray-200">
+                    <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">{l.firstContact}</p>
+                    <p className="text-xl font-bold text-gray-900">{kit.prospectJobTitle}</p>
+                    <p className="text-sm text-gray-600 mt-2 leading-relaxed">{kit.prospectJobTitleRationale}</p>
+                  </div>
+                  <div className="space-y-4">
+                    <div className="p-5 bg-blue-50/60 rounded-xl border border-blue-100">
+                      <div className="flex items-center justify-between mb-2 gap-2">
+                        <p className="text-xs font-semibold text-blue-700 uppercase tracking-wide flex items-center gap-1.5"><Phone size={13} /> {l.call} <span className="normal-case font-normal text-blue-500">· {l.callHint}</span></p>
+                        <button onClick={() => copyToClipboard('call', kit.callValueProposition)} className="flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-800 flex-shrink-0">
+                          {copiedField === 'call' ? <Check size={13} /> : <Copy size={13} />} {copiedField === 'call' ? l.copied : l.copy}
+                        </button>
+                      </div>
+                      <p className="text-gray-800 leading-relaxed">« {kit.callValueProposition} »{isKitEstimate(kit.callValuePropositionAnchor) && <Estimate label={l.estimate} />}</p>
+                    </div>
+                    <div className="p-5 bg-green-50/50 rounded-xl border border-green-100">
+                      <div className="flex items-center justify-between mb-2 gap-2">
+                        <p className="text-xs font-semibold text-green-700 uppercase tracking-wide flex items-center gap-1.5"><Mail size={13} /> {l.email}</p>
+                        <button onClick={() => copyToClipboard('email', `${kit.emailIcebreakerSubject}\n\n${kit.emailIcebreakerOpening}`)} className="flex items-center gap-1 text-xs font-medium text-green-700 hover:text-green-900 flex-shrink-0">
+                          {copiedField === 'email' ? <Check size={13} /> : <Copy size={13} />} {copiedField === 'email' ? l.copied : l.copy}
+                        </button>
+                      </div>
+                      <p className="text-sm font-semibold text-gray-900 mb-1">{l.subject} : {kit.emailIcebreakerSubject}</p>
+                      <p className="text-gray-800 leading-relaxed">{kit.emailIcebreakerOpening}{isKitEstimate(kit.emailIcebreakerAnchor) && <Estimate label={l.estimate} />}</p>
+                    </div>
+                  </div>
                 </div>
-                <p className="text-gray-600 text-sm leading-relaxed pl-9">
-                  <span className="font-medium text-gray-700">Context: </span>
-                  {problem.context}
-                </p>
+              </section>
+            )}
+            {playbook && <LeadGenPlaybookSection playbook={playbook} lang={lang === 'en' ? 'en' : 'fr'} />}
+          </div>
+        )}
+
+        {/* ── 2. Positioning ── */}
+        {hasPositioning && (
+          <section id="positioning" className="bg-white rounded-2xl border border-gray-200 p-6 sm:p-8 scroll-mt-24">
+            <SectionTitle icon={Compass} tone="bg-indigo-100 text-indigo-700">{l.positioning}</SectionTitle>
+            {s.siteAnalysis?.positioning && (
+              <blockquote className="text-lg text-gray-900 font-medium leading-relaxed border-l-4 border-indigo-500 pl-4 mb-6">{s.siteAnalysis.positioning}</blockquote>
+            )}
+            {(arr(s.siteAnalysis?.offers).length > 0 || arr(s.siteAnalysis?.proofPoints).length > 0) && (
+              <div className="grid md:grid-cols-2 gap-5 mb-6">
+                {arr(s.siteAnalysis?.offers).length > 0 && (
+                  <div>
+                    <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{l.offers}</h3>
+                    <div className="flex flex-wrap gap-1.5">{arr(s.siteAnalysis?.offers).map((o, i) => <span key={i} className="px-2.5 py-1 text-sm bg-indigo-50 text-indigo-800 rounded-lg">{o}</span>)}</div>
+                  </div>
+                )}
+                {arr(s.siteAnalysis?.proofPoints).length > 0 && (
+                  <div>
+                    <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{l.proof}</h3>
+                    <ul className="space-y-1">{arr(s.siteAnalysis?.proofPoints).map((p, i) => <li key={i} className="flex gap-2 text-sm text-gray-700"><Check size={15} className="text-green-600 mt-0.5 flex-shrink-0" />{p}</li>)}</ul>
+                  </div>
+                )}
+              </div>
+            )}
+            {s.icp?.description && (
+              <>
+                <div className="grid md:grid-cols-3 gap-5 mb-6">
+                  {[[l.overview, s.icp.description.overview], [l.offer, s.icp.description.offer], [l.how, s.icp.description.howItWorks]].filter(([, v]) => v).map(([k, v], i) => (
+                    <div key={i}>
+                      <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">{k}</h3>
+                      <p className="text-sm text-gray-700 leading-relaxed">{v}</p>
+                    </div>
+                  ))}
+                </div>
+                <div className="grid md:grid-cols-3 gap-4">
+                  {([
+                    [l.capabilities, arr(s.icp.description.capabilities), 'text-blue-500', '•'],
+                    [l.benefits, arr(s.icp.description.benefits), 'text-green-600', '+'],
+                    [l.differentiation, arr(s.icp.description.differentiation).length ? arr(s.icp.description.differentiation) : arr(s.siteAnalysis?.usps), 'text-indigo-500', '★'],
+                  ] as [string, string[], string, string][]).filter(([, items]) => items.length > 0).map(([title, items, color, sym]) => (
+                    <div key={title} className="p-4 rounded-xl bg-gray-50">
+                      <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">{title}</h3>
+                      <ul className="space-y-2">
+                        {items.map((item, i) => (
+                          <li key={i} className="flex gap-2 text-sm text-gray-700"><span className={`${color} font-bold flex-shrink-0`}>{sym}</span>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </section>
+        )}
+
+        {/* ── 3. ICP ── */}
+        {s.icp && (
+          <section id="icp" className="bg-white rounded-2xl border border-gray-200 p-6 sm:p-8 scroll-mt-24">
+            <SectionTitle icon={Users} tone="bg-sky-100 text-sky-700">{l.icp}</SectionTitle>
+            <div className="grid md:grid-cols-2 gap-6 mb-6">
+              <div>
+                <h3 className="font-semibold text-gray-900 mb-1.5">{l.demographics}</h3>
+                <p className="text-sm text-gray-600 leading-relaxed">{s.icp.demographics || '—'}</p>
+              </div>
+              <div>
+                <h3 className="font-semibold text-gray-900 mb-1.5">{l.psychographics}</h3>
+                <p className="text-sm text-gray-600 leading-relaxed">{s.icp.psychographics || '—'}</p>
+              </div>
+            </div>
+            <div className="grid md:grid-cols-2 gap-4">
+              {arr(s.icp.painPoints).length > 0 && (
+                <div className="p-4 rounded-xl bg-red-50/50 border border-red-100">
+                  <h3 className="font-semibold text-gray-900 mb-2.5">{l.pains}</h3>
+                  <ul className="space-y-2">{arr(s.icp.painPoints).map((p, i) => <li key={i} className="flex gap-2.5 text-sm text-gray-700"><span className="text-red-500 font-bold">–</span>{p}</li>)}</ul>
+                </div>
+              )}
+              {arr(s.icp.goals).length > 0 && (
+                <div className="p-4 rounded-xl bg-green-50/50 border border-green-100">
+                  <h3 className="font-semibold text-gray-900 mb-2.5">{l.goals}</h3>
+                  <ul className="space-y-2">{arr(s.icp.goals).map((g, i) => <li key={i} className="flex gap-2.5 text-sm text-gray-700"><span className="text-green-600 font-bold">+</span>{g}</li>)}</ul>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* ── 4. Needs & problems ── */}
+        {(s.icp?.needs?.length > 0 || s.icp?.problems?.length > 0) && (
+          <section id="needs" className="grid lg:grid-cols-2 gap-6 scroll-mt-24">
+            {([
+              [l.needs, s.icp.needs ?? [], 'green', l.fulfil, (n: IcpNeed | IcpProblem) => (n as IcpNeed).fulfillment],
+              [l.problems, s.icp.problems ?? [], 'orange', l.context, (n: IcpNeed | IcpProblem) => (n as IcpProblem).context],
+            ] as [string, (IcpNeed | IcpProblem)[], 'green' | 'orange', string, (n: IcpNeed | IcpProblem) => string][]).filter(([, items]) => items.length > 0).map(([title, items, tone, prefix, body]) => (
+              <div key={title} className="bg-white rounded-2xl border border-gray-200 p-6">
+                <h2 className="text-lg font-bold text-gray-900 mb-4">{title}</h2>
+                <div className="space-y-3">
+                  {items.map((it, idx) => (
+                    <div key={idx} className={`p-4 rounded-xl border ${tone === 'green' ? 'bg-green-50/50 border-green-100' : 'bg-orange-50/50 border-orange-100'}`}>
+                      <div className="flex items-start gap-3">
+                        <span className={`w-6 h-6 rounded-full text-white text-xs font-bold flex items-center justify-center flex-shrink-0 ${tone === 'green' ? 'bg-green-500' : 'bg-orange-500'}`}>{idx + 1}</span>
+                        <div className="min-w-0">
+                          <h3 className="font-semibold text-gray-900 text-sm">{it.title}</h3>
+                          <p className="text-sm text-gray-600 leading-relaxed mt-1"><span className="font-medium text-gray-700">{prefix} : </span>{body(it)}</p>
+                          {it.anchor && <p className="text-xs text-gray-400 mt-1.5">{l.basedOn} : {it.anchor}</p>}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             ))}
-          </div>
-        </div>
-      )}
+          </section>
+        )}
 
-      {/* ICP + Channels */}
-      <div className="grid lg:grid-cols-2 gap-6 mb-6">
-        <div className="bg-white rounded-2xl shadow-sm p-6 sm:p-8">
-          <h2 className="text-2xl font-bold text-gray-900 mb-6">Ideal Customer Profile</h2>
-          <div className="space-y-6">
-            <div>
-              <h3 className="font-semibold text-gray-900 mb-2">Demographics</h3>
-              <p className="text-gray-600 leading-relaxed">{strategy.icp?.demographics ?? '—'}</p>
+        {/* ── 5. Channels & tactics ── */}
+        {(primary.length > 0 || (s.tactics?.length ?? 0) > 0) && (
+          <section id="channels" className="bg-white rounded-2xl border border-gray-200 p-6 sm:p-8 scroll-mt-24">
+            <SectionTitle icon={Megaphone} tone="bg-blue-100 text-blue-700">{l.channels}</SectionTitle>
+            <div className="grid md:grid-cols-2 gap-5 mb-8">
+              {([[l.primary, primary, true], [l.secondary, secondary, false]] as [string, string[], boolean][]).filter(([, c]) => c.length > 0).map(([title, chans, isPrimary]) => (
+                <div key={title}>
+                  <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{title}</h3>
+                  <ul className="space-y-2">
+                    {chans.map((ch, i) => {
+                      const { name, detail } = splitChannel(ch);
+                      return (
+                        <li key={i} className={`p-3 rounded-xl border ${isPrimary ? 'bg-blue-50/60 border-blue-100' : 'bg-gray-50 border-gray-200'}`}>
+                          <p className={`text-sm font-semibold ${isPrimary ? 'text-blue-800' : 'text-gray-800'}`}>{name}</p>
+                          {detail && <p className="text-xs text-gray-600 mt-0.5 leading-relaxed">{detail}</p>}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
             </div>
-            <div>
-              <h3 className="font-semibold text-gray-900 mb-2">Psychographics</h3>
-              <p className="text-gray-600 leading-relaxed">{strategy.icp?.psychographics ?? '—'}</p>
-            </div>
-            {strategy.icp?.painPoints?.length > 0 && (
-              <div>
-                <h3 className="font-semibold text-gray-900 mb-3">Pain Points</h3>
-                <ul className="space-y-2">
-                  {strategy.icp.painPoints.map((point, idx) => (
-                    <li key={idx} className="flex gap-3">
-                      <span className="text-red-500 font-bold mt-1">-</span>
-                      <span className="text-gray-600">{point}</span>
+
+            {s.tactics?.length > 0 && (
+              <>
+                <h3 className="text-lg font-bold text-gray-900 mb-4">{l.tactics}</h3>
+                <ol className="grid md:grid-cols-2 gap-3">
+                  {s.tactics.map((tactic, idx) => (
+                    <li key={idx} className="group relative p-4 rounded-xl border border-gray-200 hover:border-blue-200 hover:bg-blue-50/30 transition-colors">
+                      <div className="flex gap-3">
+                        <span className="w-7 h-7 rounded-lg bg-blue-600 text-white text-sm font-bold flex items-center justify-center flex-shrink-0">{idx + 1}</span>
+                        <p className="text-sm text-gray-700 leading-relaxed pr-6">
+                          {itemText(tactic)}
+                          {isEstimate(tactic) && <Estimate label={l.estimate} />}
+                        </p>
+                      </div>
+                      <button onClick={() => copyToClipboard(`t${idx}`, itemText(tactic))} className="absolute top-3 right-3 p-1 rounded-md text-gray-300 hover:text-blue-600 hover:bg-white opacity-100 sm:opacity-0 group-hover:opacity-100 transition" aria-label={l.copy}>
+                        {copiedField === `t${idx}` ? <Check size={14} className="text-green-600" /> : <Copy size={14} />}
+                      </button>
                     </li>
                   ))}
-                </ul>
-              </div>
+                </ol>
+              </>
             )}
-            {strategy.icp?.goals?.length > 0 && (
-              <div>
-                <h3 className="font-semibold text-gray-900 mb-3">Goals &amp; Objectives</h3>
-                <ul className="space-y-2">
-                  {strategy.icp.goals.map((goal, idx) => (
-                    <li key={idx} className="flex gap-3">
-                      <span className="text-green-500 font-bold mt-1">+</span>
-                      <span className="text-gray-600">{goal}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+          </section>
+        )}
+
+        {/* Legacy KPI fallback (strategies saved before v2.4) */}
+        {!kit && s.kpis && s.kpis.length > 0 && (
+          <section className="bg-white rounded-2xl border border-gray-200 p-6 sm:p-8">
+            <h2 className="text-xl font-bold text-gray-900 mb-4">{l.kpis}</h2>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {s.kpis.map((kpi, idx) => (
+                <div key={idx} className="p-4 bg-green-50/50 rounded-xl border border-green-100 text-sm text-gray-700">
+                  {itemText(kpi)}{isEstimate(kpi) && <Estimate label={l.estimate} />}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* ── 6. Timeline ── */}
+        {timeline.length > 0 && (
+          <section id="timeline" className="bg-white rounded-2xl border border-gray-200 p-6 sm:p-8 scroll-mt-24">
+            <SectionTitle icon={CalendarRange} tone="bg-violet-100 text-violet-700">{l.timeline}</SectionTitle>
+            {timeline.length === 1 ? (
+              <p className="text-gray-700 leading-relaxed bg-violet-50/60 p-4 rounded-xl border-l-4 border-violet-500">{timeline[0].body}</p>
+            ) : (
+              <ol className="relative grid md:grid-cols-2 xl:grid-cols-4 gap-4">
+                {timeline.map((ph, i) => (
+                  <li key={i} className="p-4 rounded-xl bg-violet-50/50 border border-violet-100">
+                    <div className="flex items-center gap-2 mb-2">
+                      <span className="w-6 h-6 rounded-full bg-violet-600 text-white text-xs font-bold flex items-center justify-center">{i + 1}</span>
+                      <span className="text-sm font-bold text-violet-900">{ph.label}</span>
+                    </div>
+                    <p className="text-sm text-gray-700 leading-relaxed">{ph.body}</p>
+                  </li>
+                ))}
+              </ol>
             )}
-          </div>
-        </div>
+          </section>
+        )}
 
-        <div className="space-y-6">
-          <div className="bg-white rounded-2xl shadow-sm p-6 sm:p-8">
-            <h2 className="text-2xl font-bold text-gray-900 mb-6">Marketing Channels</h2>
-            <div className="space-y-6">
-              <div>
-                <h3 className="font-semibold text-gray-900 mb-3">Primary Channels</h3>
-                <div className="flex flex-wrap gap-2">
-                  {strategy.channels?.primary?.map((channel, idx) => (
-                    <span key={idx} className="px-4 py-2 bg-blue-100 text-blue-700 rounded-full text-sm font-medium">
-                      {channel}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <h3 className="font-semibold text-gray-900 mb-3">Secondary Channels</h3>
-                <div className="flex flex-wrap gap-2">
-                  {strategy.channels?.secondary?.map((channel, idx) => (
-                    <span key={idx} className="px-4 py-2 bg-gray-100 text-gray-700 rounded-full text-sm font-medium">
-                      {channel}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
+        {/* ── Next steps ── */}
+        <section className="rounded-2xl bg-gradient-to-br from-gray-900 to-blue-900 p-6 sm:p-8 text-white">
+          <h2 className="text-xl font-bold">{l.next}</h2>
+          <p className="text-sm text-blue-100 mt-1 mb-5">{l.nextDesc}</p>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {nextSteps.map(({ icon: Icon, title, desc, to }) => (
+              <button key={to} onClick={() => navigate(to)} className="text-left p-4 rounded-xl bg-white/10 hover:bg-white/20 border border-white/10 transition-colors">
+                <Icon size={18} className="text-blue-200 mb-2" />
+                <p className="font-semibold text-sm flex items-center gap-1">{title} <ArrowRight size={14} /></p>
+                <p className="text-xs text-blue-100/80 mt-0.5">{desc}</p>
+              </button>
+            ))}
           </div>
-
-          {strategy.timeline && (
-            <div className="bg-white rounded-2xl shadow-sm p-6 sm:p-8">
-              <h2 className="text-2xl font-bold text-gray-900 mb-4">Timeline</h2>
-              <p className="text-gray-600 leading-relaxed bg-blue-50 p-4 rounded-lg border-l-4 border-blue-600">
-                {strategy.timeline}
-              </p>
-            </div>
-          )}
-        </div>
+        </section>
       </div>
-
-      {/* Tactics */}
-      {strategy.tactics?.length > 0 && (
-        <div className="bg-white rounded-2xl shadow-sm p-6 sm:p-8 mb-6">
-          <h2 className="text-2xl font-bold text-gray-900 mb-6">Marketing Tactics</h2>
-          <div className="grid md:grid-cols-2 gap-4">
-            {strategy.tactics.map((tactic, idx) => (
-              <div key={idx} className="p-4 bg-gradient-to-br from-blue-50 to-gray-50 rounded-lg border border-blue-100">
-                <div className="flex gap-3">
-                  <span className="text-blue-600 font-bold text-lg flex-shrink-0">{idx + 1}</span>
-                  <p className="text-gray-700">
-                    {itemText(tactic)}
-                    {isEstimate(tactic) && (
-                      <span className="ml-2 text-xs font-medium text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full align-middle">estimation</span>
-                    )}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Kit de prospection (v2.4, remplace les KPIs) */}
-      {strategy.prospectingKit ? (
-        <div className="bg-white rounded-2xl shadow-sm p-6 sm:p-8 mb-6">
-          <h2 className="text-2xl font-bold text-gray-900 mb-2">Kit de prospection</h2>
-          <p className="text-sm text-gray-500 mb-6">Prêt à utiliser pour un premier appel ou un premier e-mail à froid.</p>
-
-          <div className="mb-6">
-            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Interlocuteur à cibler en premier</p>
-            <p className="text-lg font-bold text-gray-900">{strategy.prospectingKit.prospectJobTitle}</p>
-            <p className="text-sm text-gray-600 mt-1">{strategy.prospectingKit.prospectJobTitleRationale}</p>
-          </div>
-
-          <div className="mb-6 p-5 bg-gradient-to-br from-blue-50 to-gray-50 rounded-lg border border-blue-100">
-            <div className="flex items-center justify-between mb-2">
-              <p className="text-xs font-semibold text-blue-700 uppercase tracking-wide">Proposition de valeur — script téléphonique</p>
-              <button
-                onClick={() => copyToClipboard('call', strategy.prospectingKit!.callValueProposition)}
-                className="text-xs font-medium text-blue-600 hover:text-blue-800"
-              >
-                {copiedField === 'call' ? 'Copié ✓' : 'Copier'}
-              </button>
-            </div>
-            <p className="text-gray-800 leading-relaxed">
-              {strategy.prospectingKit.callValueProposition}
-              {isKitEstimate(strategy.prospectingKit.callValuePropositionAnchor) && (
-                <span className="ml-2 text-xs font-medium text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full align-middle">estimation</span>
-              )}
-            </p>
-          </div>
-
-          <div className="p-5 bg-gradient-to-br from-green-50 to-gray-50 rounded-lg border border-green-100">
-            <div className="flex items-center justify-between mb-2">
-              <p className="text-xs font-semibold text-green-700 uppercase tracking-wide">E-mail ice breaker</p>
-              <button
-                onClick={() => copyToClipboard('email', `${strategy.prospectingKit!.emailIcebreakerSubject}\n\n${strategy.prospectingKit!.emailIcebreakerOpening}`)}
-                className="text-xs font-medium text-green-700 hover:text-green-900"
-              >
-                {copiedField === 'email' ? 'Copié ✓' : 'Copier'}
-              </button>
-            </div>
-            <p className="text-sm font-semibold text-gray-900 mb-1">Objet : {strategy.prospectingKit.emailIcebreakerSubject}</p>
-            <p className="text-gray-800 leading-relaxed">
-              {strategy.prospectingKit.emailIcebreakerOpening}
-              {isKitEstimate(strategy.prospectingKit.emailIcebreakerAnchor) && (
-                <span className="ml-2 text-xs font-medium text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full align-middle">estimation</span>
-              )}
-            </p>
-          </div>
-        </div>
-      ) : strategy.kpis && strategy.kpis.length > 0 ? (
-        <div className="bg-white rounded-2xl shadow-sm p-6 sm:p-8 mb-6">
-          <h2 className="text-2xl font-bold text-gray-900 mb-6">Key Performance Indicators</h2>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {strategy.kpis.map((kpi, idx) => (
-              <div key={idx} className="p-4 bg-gradient-to-br from-green-50 to-gray-50 rounded-lg border border-green-100">
-                <p className="text-gray-700 text-sm">
-                  {itemText(kpi)}
-                  {isEstimate(kpi) && (
-                    <span className="ml-2 text-xs font-medium text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full align-middle">estimation</span>
-                  )}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }
