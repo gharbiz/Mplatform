@@ -5,6 +5,8 @@ import jsPDF from 'jspdf';
 import { supabase } from '../lib/supabase';
 import { InsufficientCreditsModal } from '../components/InsufficientCreditsModal';
 import { announceCreditsChanged, isInsufficientCreditsError, parseCreditError } from '../lib/credits';
+import { LeadGenPlaybookSection, hasLeadGenPlaybook } from '../components/strategy/LeadGenPlaybook';
+import { useLanguage } from '../lib/i18n';
 
 interface FormData {
   website: string;
@@ -82,6 +84,7 @@ function isEstimate(item: string | { anchor?: string }): boolean {
 export function StrategyResultPage() {
   const { domain } = useParams<{ domain: string }>();
   const navigate = useNavigate();
+const { lang } = useLanguage();
   const [formData, setFormData] = useState<FormData | null>(null);
   const [strategy, setStrategy] = useState<Strategy | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -758,6 +761,12 @@ export function StrategyResultPage() {
                 </div>
               </div>
             ) : null}
+
+            {(() => {
+              // v2.6: optional lead-gen playbook (absent on older generations)
+              const pb = (strategy as { leadGenPlaybook?: unknown }).leadGenPlaybook;
+              return hasLeadGenPlaybook(pb) ? <LeadGenPlaybookSection playbook={pb} lang={lang === 'en' ? 'en' : 'fr'} /> : null;
+            })()}
 
             <div className="bg-gradient-to-r from-blue-600 to-blue-700 rounded-2xl shadow-xl p-8 text-white text-center">
               <h2 className="text-2xl font-bold mb-4">Ready to implement this strategy?</h2>
