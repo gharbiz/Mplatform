@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Briefcase, Users,
-  Megaphone, PenLine, LogOut, CreditCard, ChevronDown, Menu, X, Wallet,
+  Megaphone, PenLine, LogOut, CreditCard, ChevronDown, Menu, X, Wallet, Lightbulb,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useLanguage } from '../../lib/i18n';
@@ -10,7 +10,7 @@ import { useCreditBalance } from '../../lib/credits';
 
 export function DashboardLayout() {
   const navigate = useNavigate();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [userEmail, setUserEmail] = useState<string>('');
   const [isJourneyOpen, setIsJourneyOpen] = useState(false);
   const [counts, setCounts] = useState({ businesses: 0, strategies: 0, content: 0 });
@@ -19,6 +19,7 @@ export function DashboardLayout() {
 
   const navItems = [
     { to: '/dashboard/businesses', icon: Briefcase, label: t('dash.myBusinesses') },
+    { to: '/dashboard/strategies', icon: Lightbulb, label: lang === 'en' ? 'Marketing strategies' : 'Stratégies marketing' },
     { to: '/dashboard/content', icon: PenLine, label: t('dash.contentCreation') },
   ];
 
