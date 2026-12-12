@@ -459,7 +459,7 @@ export function SavedStrategyPage() {
       {/* Sticky section nav */}
       {navLinks.length > 1 && (
         <nav className="sticky top-14 md:top-0 z-20 -mx-4 sm:mx-0 mb-6 px-4 sm:px-0 py-2 bg-gray-50/90 backdrop-blur">
-          <div className="flex gap-1.5 overflow-x-auto">
+          <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {navLinks.map(n => (
               <a key={n.id} href={`#${n.id}`} onClick={e => { e.preventDefault(); document.getElementById(n.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
                 className="px-3.5 py-1.5 text-sm font-medium text-gray-600 bg-white border border-gray-200 rounded-full hover:border-blue-300 hover:text-blue-700 whitespace-nowrap transition-colors">
@@ -524,7 +524,7 @@ export function SavedStrategyPage() {
           <section id="positioning" className="bg-white rounded-2xl border border-gray-200 p-6 sm:p-8 scroll-mt-24">
             <SectionTitle icon={Compass} tone="bg-indigo-100 text-indigo-700">{l.positioning}</SectionTitle>
             {s.siteAnalysis?.positioning && (
-              <blockquote className="text-lg text-gray-900 font-medium leading-relaxed border-l-4 border-indigo-500 pl-4 mb-6">{s.siteAnalysis.positioning}</blockquote>
+              <blockquote className="text-base sm:text-lg text-gray-900 font-medium leading-relaxed border-l-4 border-indigo-500 pl-4 mb-6">{s.siteAnalysis.positioning}</blockquote>
             )}
             {(arr(s.siteAnalysis?.offers).length > 0 || arr(s.siteAnalysis?.proofPoints).length > 0) && (
               <div className="grid md:grid-cols-2 gap-5 mb-6">
