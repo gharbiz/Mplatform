@@ -2,7 +2,8 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 /**
- * generate-strategy — v2.5 (+ businessContext passthrough for SOM capacity cross-check)
+ * generate-strategy — v2.6 (+ optional leadGenPlaybook for business developers; additive, not validated)
+ * v2.5: businessContext passthrough for SOM capacity cross-check
  * ---------------------------------------------------------------------------------------
  * v2.5 change: the response now includes "businessContext": { teamSize, monthlyBudget,
  * companyAge } — a deterministic passthrough of the form's own fields, not LLM-generated.
@@ -664,6 +665,18 @@ function scanEstimatedClaims(s: any): string[] {
       flags.push("prospectingKit.emailIcebreakerOpening: " + pk.emailIcebreakerOpening);
     }
   }
+  // v2.6: optional lead-gen playbook figures tagged "estimate".
+  const pb = s?.leadGenPlaybook;
+  if (pb && typeof pb === "object") {
+    if (typeof pb.leadMagnet?.anchor === "string" && pb.leadMagnet.anchor.trim().toLowerCase() === "estimate") {
+      flags.push("leadGenPlaybook.leadMagnet: " + (pb.leadMagnet.title ?? ""));
+    }
+    (Array.isArray(pb.emailFollowUps) ? pb.emailFollowUps : []).forEach((e: any, i: number) => {
+      if (typeof e?.anchor === "string" && e.anchor.trim().toLowerCase() === "estimate") {
+        flags.push("leadGenPlaybook.emailFollowUps[" + i + "]: " + (e.subject ?? ""));
+      }
+    });
+  }
   return flags;
 }
 
@@ -767,6 +780,15 @@ R8c. CALL VALUE PROPOSITION FORMAT: callValueProposition is ONE single fluid par
 R8d. EMAIL ICEBREAKER FORMAT: emailIcebreakerOpening (1-2 sentences) references something CONCRETE AND SPECIFIC about the target company or its situation (an offer name, a proof point, a problem named in icp.problems) — never a generic compliment ("I love what you're building") and never a generic value statement that could open an email to any company.
 R9. SOURCE PRECEDENCE when inputs conflict: crawl > linkedin > serp > form.
 R10. ${opts.langInstruction}
+R11. LEAD GEN PLAYBOOK (leadGenPlaybook) - written for a business developer who must turn this strategy into booked meetings THIS WEEK, for this company's prospects:
+ - targetAccounts: filters a rep can paste into LinkedIn Sales Navigator, Apollo or any B2B lead database. industries = 3-6 standard industry names; companySize = one employee range consistent with icp.demographics; geography = the form's market, narrowed to regions/cities only if the sources support it; jobTitles = 3-5 titles, prospectingKit.prospectJobTitle FIRST, then the economic buyer, then one influencer/user; buyingSignals = 3-5 OBSERVABLE public trigger events showing a company needs the offer NOW (e.g. hiring for a role the offer replaces or supports, fundraising, new site/branch, regulatory deadline, public tender, leadership change) - each tied to a problem in icp.problems; searchKeywords = 4-8 keywords or boolean terms found in target companies' descriptions or job posts.
+ - leadMagnet: ONE offer-led asset derived from a REAL offer, USP or proof point of the dossier (title, format such as audit, diagnostic, checklist, ROI calculator, benchmark, webinar or sample; promise = 1 sentence stating the concrete result for the prospect; anchor per R8b).
+ - linkedinSequence: connectionNote = max 280 characters, no pitch, references a buying signal or a problem from icp.problems; followUpMessage = 2-4 short sentences sent after acceptance, offers the leadMagnet and ends with a soft question.
+ - emailFollowUps: exactly 2 follow-ups to the icebreaker email, dayOffset 3 then 7. Each: subject under 8 words, body 40-80 words in plain text, ONE new angle per email (first a proof point or mechanism, then the leadMagnet), ONE call-to-action, polite opt-out line; anchor per R8b.
+ - objectionHandling: the 3 objections THIS ICP is most likely to raise (adapt to the offer: price, timing, existing provider or in-house solution, risk...), each response 1-2 sentences grounded in a named USP, mechanism or proof point - never in an invented figure.
+ - discoveryQuestions: 4-5 open questions for the first call covering current situation, impact of the problem, current solution, decision process and timing.
+ - COMPLIANCE: outreach must be compatible with RGPD/ePrivacy for B2B (professional contacts, legitimate interest, easy opt-out). Never recommend buying personal-data lists, scraping private data, fake urgency, fake scarcity or invented social proof.
+ - Keep the whole playbook concise (about 450 words max) so the full JSON fits the output budget.
 
 === CURRENT DATE & TIMELINE ===
 ${opts.dateLine}
@@ -825,6 +847,17 @@ Return ONLY one valid JSON object, no markdown, no code fences, with this EXACT 
     "emailIcebreakerOpening": "1-2 sentences opening a cold email, format R8d",
     "emailIcebreakerAnchor": "source-tagged quote or 'estimate', per R8b"
   },
+ "leadGenPlaybook": {
+ "targetAccounts": { "industries": ["3-6"], "companySize": "e.g. 20-200 employees", "geography": "", "jobTitles": ["3-5, prospectJobTitle first"], "buyingSignals": ["3-5 observable trigger events"], "searchKeywords": ["4-8"] },
+ "leadMagnet": { "title": "", "format": "", "promise": "1 sentence", "anchor": "source-tagged quote or 'estimate'" },
+ "linkedinSequence": { "connectionNote": "max 280 characters", "followUpMessage": "2-4 short sentences" },
+ "emailFollowUps": [
+ { "dayOffset": 3, "subject": "", "body": "40-80 words", "anchor": "source-tagged quote or 'estimate'" },
+ { "dayOffset": 7, "subject": "", "body": "40-80 words", "anchor": "source-tagged quote or 'estimate'" }
+ ],
+ "objectionHandling": [ { "objection": "", "response": "1-2 sentences" }, { "objection": "", "response": "" }, { "objection": "", "response": "" } ],
+ "discoveryQuestions": ["4-5 open questions"]
+ },
   "timeline": "phased timeline using ${opts.q.q1}, ${opts.q.q2}, ${opts.q.q3}, ${opts.q.q4} as quarter labels. Example: '${opts.q.q1} (Months 1-3): [action]. ${opts.q.q2} (Months 4-6): [action]. ${opts.q.q3} (Months 7-9): [action]. Full optimization by ${opts.q.q4}.'"
 }
 Return ONLY the JSON object.`;
