@@ -204,9 +204,9 @@ export function MarketingStrategiesPage() {
                     </div>
 
                     {(channels.length > 0 || getTacticCount(s) > 0) && (
-                      <div className="hidden sm:flex items-center gap-1.5 mt-3 pl-14">
+                      <div className="hidden sm:flex flex-wrap items-center gap-1.5 mt-3 pl-14">
                         {channels.slice(0, 4).map((ch, i) => (
-                          <span key={i} className="px-2 py-0.5 bg-gray-50 border border-gray-200 text-gray-600 text-xs rounded-full">{channelName(ch)}</span>
+                          <span key={i} className="px-2 py-0.5 bg-gray-50 border border-gray-200 text-gray-600 text-xs rounded-full whitespace-nowrap">{channelName(ch)}</span>
                         ))}
                         <span className="text-xs text-gray-400 ml-1">· {getTacticCount(s)} {l.tactics}</span>
                       </div>
