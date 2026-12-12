@@ -178,11 +178,11 @@ export function AdvancedStrategyPage() {
   ];
 
   const roadmap = [
-    { when: 'J0 – J10', t: 'Crawl du contenu existant', items: ['Crawl complet du site et des pages indexées', 'Inventaire des contenus, intentions couvertes et doublons', "Ce que Google et les assistants IA reprennent aujourd'hui", 'Relevé des données structurées existantes'] },
-    { when: 'J11 – J25', t: 'Audit : où agir exactement', items: ["Pages zombies, cannibalisation, erreurs d'indexation", 'Écarts face aux concurrents sur les intentions clés', 'Relations du knowledge graph non prouvées', 'Liste priorisée des actions à fort impact'] },
-    { when: 'J26 – J50', t: 'Topics', items: ['Hubs sémantiques et clusters de topics prioritaires', 'Pages piliers + articles « savoir » et « faire »', 'FAQ et comparatifs formatés pour les IA', 'Lead magnet et landing page associés'] },
-    { when: 'J51 – J75', t: 'Suroptimisation', items: ['Balisage, maillage interne et silos renforcés', 'Schema markup et entité consolidés', 'Core Web Vitals et conversion des pages clés', 'A/B tests des CTA et formulaires'] },
-    { when: 'J76 – J90', t: 'Profil miroir LinkedIn', items: ["Profils LinkedIn des fondateurs et de l'entreprise alignés en miroir du site : mêmes entités, mêmes messages", 'Publications thought leadership reliées aux hubs', 'Séquences de prospection vers les décideurs cibles', 'Rapport de traction + 3 assets data room'] },
+    'Crawl du contenu existant',
+    'Audit : où agir exactement',
+    'Topics',
+    'Suroptimisation',
+    'Profil miroir LinkedIn',
   ];
 
   return (
@@ -324,29 +324,16 @@ export function AdvancedStrategyPage() {
       {/* Roadmap 90 j */}
       <section className="mb-10">
         <div className="flex items-center gap-2 mb-4"><CalendarRange size={22} className="text-blue-600" /><h2 className="text-xl sm:text-2xl font-bold text-gray-900">Roadmap 90 jours</h2></div>
-        <ol className="grid md:grid-cols-2 xl:grid-cols-5 gap-3">
-          {roadmap.map((step, i) => (
-            <li key={step.when} className="p-5 rounded-2xl bg-white border border-gray-200">
-              <div className="flex items-center gap-2 mb-2">
-                <span className="w-7 h-7 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center">{i + 1}</span>
-                <span className="text-sm font-bold text-blue-700">{step.when}</span>
-              </div>
-              <p className="font-semibold text-gray-900 mb-2">{step.t}</p>
-              <ul className="space-y-1.5">
-                {step.items.map(it => <li key={it} className="flex gap-2 text-sm text-gray-600"><Check size={15} className="text-green-600 mt-0.5 flex-shrink-0" />{it}</li>)}
-              </ul>
+        <ol className="relative flex flex-col md:flex-row md:justify-between gap-6 md:gap-2 py-4">
+          <span className="hidden md:block absolute left-[10%] right-[10%] top-8 h-0.5 bg-blue-200" aria-hidden="true" />
+          <span className="md:hidden absolute left-4 top-4 bottom-4 w-0.5 bg-blue-200" aria-hidden="true" />
+          {roadmap.map((title, i) => (
+            <li key={title} className="relative flex md:flex-1 md:flex-col items-center gap-3 md:text-center">
+              <span className="relative z-10 w-8 h-8 rounded-full bg-blue-600 text-white text-sm font-bold flex items-center justify-center ring-4 ring-white">{i + 1}</span>
+              <span className="text-sm font-semibold text-gray-900">{title}</span>
             </li>
           ))}
         </ol>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-4">
-          {[['MQL / mois', 'objectif fixé à J7'], ['8–12 %', 'conversion landing → MQL'], ['> 2 min 30', 'temps passé sur les hubs'], ['3 assets', 'prêts pour la data room à J90']].map(([k, v]) => (
-            <div key={k} className="p-4 rounded-xl bg-slate-50 border border-gray-200">
-              <p className="text-lg font-bold text-gray-900">{k}</p>
-              <p className="text-xs text-gray-500">{v}</p>
-            </div>
-          ))}
-        </div>
-        <p className="text-xs text-gray-400 mt-2">Objectifs indicatifs, ajustés au diagnostic. Aucune performance n'est garantie.</p>
       </section>
 
       {/* CTA + Calendly */}
